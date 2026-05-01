@@ -1,0 +1,23 @@
+name: Deploy in AWS
+description: Github action pipeline used to deploy infrasctructure
+
+on:
+    workflow_dispatch:
+        inputs:
+            env:
+                type: choice
+                options:
+                    - dev
+                    - prd
+                required: true
+                default: "dev"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run a one-line script
+        run: echo Hello, world!
