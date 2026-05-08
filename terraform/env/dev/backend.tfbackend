@@ -1,0 +1,3 @@
+bucket         = "gocyc-dev-automate"
+key            = "terraform/env/qlf/terraform.tfstate"
+region         = "eu-west-3"

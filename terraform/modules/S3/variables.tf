@@ -1,0 +1,11 @@
+variable "s3_aws_region" {
+  description = "AWS region where the ressource will be hosted"
+  type        = string
+  default     = "eu-west-3"
+}
+
+variable "s3_bucket_name" {
+  description = "value"
+  type        = string
+  default     = null
+}
