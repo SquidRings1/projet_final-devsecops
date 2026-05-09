@@ -7,12 +7,27 @@ variable "vpc_cidr" {
   default = "10.0.0.0/16"
 }
 
-variable "rds_subnet_cidr" {
-  type    = string
-  default = "10.0.1.0/24"
+# variable "rds_subnet_cidr" {
+#   type    = string
+#   default = "10.0.1.0/24"
+# }
+
+# variable "rds_subnet_cidr_2" {
+#   type    = string
+#   default = "10.0.2.0/24"
+# }
+
+variable "rds_subnets_cidr" {
+  type    = list(string)
+  default = ["10.0.1.0/24", "10.0.2.0/24"]
+}
+
+variable "rds_azs" {
+  type    = list(string)
+  default = ["eu-west-3", "eu-west-2"] # Paris, London
 }
 
 variable "db_port" {
-  type    = string
-  default = "5432"
+  type    = number
+  default = 5432
 }

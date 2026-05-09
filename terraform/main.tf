@@ -1,7 +1,7 @@
 module "s3" {
   source         = "./modules/S3"
   s3_bucket_name = var.s3_bucket_name
-  environment = var.environment
+  environment    = var.environment
 }
 
 module "iam" {
