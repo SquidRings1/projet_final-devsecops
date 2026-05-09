@@ -6,7 +6,7 @@ resource "aws_key_pair" "deployer" {
 
 resource "aws_instance" "admin" {
   ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
-  instance_type = "t2.micro"
+  instance_type = "t3.micro"
   key_name      = aws_key_pair.deployer.key_name
 
   # call SG from main.tf in root with a link to the network module
@@ -26,7 +26,7 @@ resource "aws_instance" "admin" {
 
 resource "aws_instance" "api" {
   ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
-  instance_type = "t2.micro"
+  instance_type = "t3.micro"
   key_name      = aws_key_pair.deployer.key_name
 
   # call SG from main.tf in root with a link to the network module
