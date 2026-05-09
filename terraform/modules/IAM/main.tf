@@ -28,7 +28,7 @@ resource "aws_iam_policy" "terraform_state_policy" {
         ]
         Resource = data.aws_s3_bucket.terraform_backend.arn
       },
-      {
+      { # maybe we should add the dynamodb for the S3
         Sid    = "DynamoDBLocking"
         Effect = "Allow"
         Action = [
