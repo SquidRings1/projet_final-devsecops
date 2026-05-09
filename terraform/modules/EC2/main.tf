@@ -28,7 +28,7 @@ resource "aws_instance" "api" {
   instance_type = "t2.micro"
   key_name      = aws_key_pair.deployer.key_name
 
-  vpc_security_group_ids = [aws_security_group.ec2.id]
+  vpc_security_group_ids = [var.ec2_security_group_id]
 
   root_block_device {
     volume_size = 8
