@@ -1,13 +1,13 @@
 resource "aws_s3_bucket" "s3_bucket_backend" {
   bucket = var.s3_bucket_name
 
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  # tags = {
-  #   Name = 
+  # lifecycle {
+  #   prevent_destroy = true
   # }
+
+  tags = {
+    Name = "${var.environment}-tfstate-storage"
+  }
 }
 
 resource "aws_s3_bucket_acl" "s3_bucket_backend_acl" {
@@ -37,8 +37,3 @@ resource "aws_s3_bucket_versioning" "s3_bucket_versioning" {
     status = "Enabled"
   }
 }
-
-# resource "aws_s3_object" "terraform_folder" {
-#   bucket = aws_s3_bucket.s3_bucket_backend.id
-#   key    = "terraform.tfstate"
-# }

@@ -9,3 +9,9 @@ variable "s3_bucket_name" {
   type        = string
   default     = null
 }
+
+variable "environment" {
+  description = "Environment name (dev, prd, etc.)"
+  type        = string
+  default     = "dev"
+}
