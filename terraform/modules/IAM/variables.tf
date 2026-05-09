@@ -3,6 +3,11 @@ variable "s3_bucket_name" {
   type        = string
 }
 
+variable "s3_bucket_arn" {
+  description = "ARN of the S3 bucket for Terraform state"
+  type        = string
+}
+
 variable "aws_region" {
   description = "AWS region"
   type        = string

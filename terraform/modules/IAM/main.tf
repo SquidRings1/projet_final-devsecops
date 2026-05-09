@@ -1,8 +1,8 @@
-data "aws_s3_bucket" "terraform_backend" {
-  bucket = var.s3_bucket_name
-}
+# data "aws_s3_bucket" "tf_backend" {
+#   bucket = var.s3_bucket_name
+# }
 
-resource "aws_iam_policy" "terraform_state_policy" {
+resource "aws_iam_policy" "tf_state_policy" {
   name        = "terraform-state-policy"
   description = "Policy for Terraform to access S3 tfstate bucket"
 
@@ -17,7 +17,7 @@ resource "aws_iam_policy" "terraform_state_policy" {
           "s3:PutObject",
           "s3:DeleteObject"
         ]
-        Resource = "${data.aws_s3_bucket.terraform_backend.arn}/terraform.tfstate"
+        Resource = "${var.s3_bucket_arn}/terraform.tfstate"
       },
       {
         Sid    = "S3BucketRead"
@@ -26,7 +26,7 @@ resource "aws_iam_policy" "terraform_state_policy" {
           "s3:ListBucket",
           "s3:GetBucketVersioning"
         ]
-        Resource = data.aws_s3_bucket.terraform_backend.arn
+        Resource = var.s3_bucket_arn
       },
       { # maybe we should add the dynamodb for the S3
         Sid    = "DynamoDBLocking"
@@ -43,9 +43,26 @@ resource "aws_iam_policy" "terraform_state_policy" {
   })
 }
 
+resource "aws_iam_role" "tf_role" {
+  name = "terraform-execution-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ecs-tasks.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
 resource "aws_iam_role_policy_attachment" "terraform_policy_attachment" {
-  role       = aws_iam_role.terraform_role.name
-  policy_arn = aws_iam_policy.terraform_state_policy.arn
+  role       = aws_iam_role.tf_role.name
+  policy_arn = aws_iam_policy.tf_state_policy.arn
 }
 
 
