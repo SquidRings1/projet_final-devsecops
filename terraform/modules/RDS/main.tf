@@ -6,7 +6,7 @@ resource "aws_db_instance" "default" {
   engine_version       = "15"
   instance_class       = "db.t3.micro"
   username             = "postgres"
-  password             = "foobarbaz"
+  password             = "foobarbaz" # to be changed, just for test purpose
   parameter_group_name = "default.postgres15"
   skip_final_snapshot  = true
 
