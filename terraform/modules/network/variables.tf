@@ -24,7 +24,7 @@ variable "rds_subnets_cidr" {
 
 variable "rds_azs" {
   type    = list(string)
-  default = ["eu-west-3", "eu-west-2"] # Paris, London
+  default = ["eu-west-3a", "eu-west-3b"] # Paris-1 and Paris-2 / inter-regional
 }
 
 variable "db_port" {
