@@ -10,6 +10,7 @@ resource "aws_instance" "admin" {
   key_name      = aws_key_pair.deployer.key_name
 
   # call SG from main.tf in root with a link to the network module
+  subnet_id              = var.public_subnet_ids[0]
   vpc_security_group_ids = [var.ec2_security_group_id]
 
   root_block_device {
@@ -30,6 +31,7 @@ resource "aws_instance" "api" {
   key_name      = aws_key_pair.deployer.key_name
 
   # call SG from main.tf in root with a link to the network module
+  subnet_id              = var.public_subnet_ids[1]
   vpc_security_group_ids = [var.ec2_security_group_id]
 
   root_block_device {

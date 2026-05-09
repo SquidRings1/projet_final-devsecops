@@ -30,6 +30,6 @@ module "ec2" {
   source = "./modules/EC2"
 
   public_subnet_ids     = module.network.public_subnet_ids
-  ec2_security_group_id = module.network.ecs_security_group_id
+  ec2_security_group_id = module.network.ec2_security_group_id
   environment           = var.environment
 }
