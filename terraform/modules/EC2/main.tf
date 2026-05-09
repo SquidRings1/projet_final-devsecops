@@ -9,6 +9,7 @@ resource "aws_instance" "admin" {
   instance_type = "t2.micro"
   key_name      = aws_key_pair.deployer.key_name
 
+  # call SG from main.tf in root with a link to the network module
   vpc_security_group_ids = [var.ec2_security_group_id]
 
   root_block_device {
@@ -28,6 +29,7 @@ resource "aws_instance" "api" {
   instance_type = "t2.micro"
   key_name      = aws_key_pair.deployer.key_name
 
+  # call SG from main.tf in root with a link to the network module
   vpc_security_group_ids = [var.ec2_security_group_id]
 
   root_block_device {
