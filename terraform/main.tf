@@ -17,3 +17,11 @@ module "network" {
   source      = "./modules/network"
   environment = var.environment
 }
+
+module "rds" {
+  source               = "./modules/RDS"
+  db_subnet_group_name = module.network.rds_subnet_group_name
+  security_group_ids   = [module.network.rds_security_group_id]
+  db_identifier        = var.db_identifier
+  db_name              = var.db_name
+}

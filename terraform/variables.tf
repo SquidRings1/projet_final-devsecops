@@ -15,3 +15,13 @@ variable "environment" {
   type        = string
   default     = "dev"
 }
+
+variable "db_identifier" {
+  description = "DB identifier"
+  type        = string
+}
+
+variable "db_name" {
+  description = "DB Instance name"
+  type        = string
+}
