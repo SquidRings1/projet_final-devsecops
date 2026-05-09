@@ -15,6 +15,9 @@ resource "aws_internet_gateway" "main" {
   }
 }
 
+#########################
+#           RDS         #
+#########################
 resource "aws_subnet" "public" {
   count             = length(var.rds_subnets_cidr)
   vpc_id            = aws_vpc.main.id
