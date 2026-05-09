@@ -1,13 +1,15 @@
-module "s3" {
-  source         = "./modules/S3"
-  s3_bucket_name = var.s3_bucket_name
-  environment    = var.environment
+terraform {
+  backend "s3" {}
+}
+
+data "aws_s3_bucket" "terraform_state" {
+  bucket = var.s3_bucket_name
 }
 
 module "iam" {
   source         = "./modules/IAM"
   s3_bucket_name = var.s3_bucket_name
-  s3_bucket_arn  = module.s3.s3_bucket_arn
+  s3_bucket_arn  = data.aws_s3_bucket.terraform_state.arn
   aws_region     = var.s3_aws_region
 }
 
