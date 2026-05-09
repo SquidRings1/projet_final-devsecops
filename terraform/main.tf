@@ -26,11 +26,10 @@ module "network" {
 #   db_name              = var.db_name
 # }
 
-module "ecs" {
-  source          = "./modules/ECS"
-  environment     = var.environment
-  vpc_id          = module.network.vpc_id
-  subnet_ids      = module.network.subnet_ids
-  api_image       = var.api_image
-  admin_image     = var.admin_image
+module "ec2" {
+  source = "./modules/EC2"
+  
+  public_subnet_ids     = module.network.public_subnet_ids
+  ec2_security_group_id = module.network.ecs_security_group_id
+  environment           = var.environment
 }

@@ -1,21 +1,42 @@
-resource "aws_instance" "api" {
-  ami             = var.ami_id
-  instance_type   = "t3.micro"
-  subnet_id       = aws_subnet.public_subnets[0].id
-  security_groups = [aws_security_group.ecs.id]
-
-  tags = {
-    Name = "${var.environment}-api"
-  }
+# TODO: move this after tests
+resource "aws_key_pair" "deployer" {
+    key_name = "tp-devsecops-terraform"
+    public_key = file("~/.ssh/id_ed25519.pub")
 }
 
 resource "aws_instance" "admin" {
-  ami             = var.ami_id
-  instance_type   = "t3.micro"
-  subnet_id       = aws_subnet.public_subnets[1].id
-  security_groups = [aws_security_group.ecs.id]
+  ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
+  instance_type = "t2.micro"
+  key_name      = aws_key_pair.deployer.key_name
+
+  vpc_security_group_ids = [aws_security_group.ec2.id]
+
+  root_block_device {
+    volume_size = 8
+    volume_type = "gp3"
+    encrypted   = true
+  }
 
   tags = {
     Name = "${var.environment}-admin"
+  }
+}
+
+
+resource "aws_instance" "api" {
+  ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
+  instance_type = "t2.micro"
+  key_name      = aws_key_pair.deployer.key_name
+
+  vpc_security_group_ids = [aws_security_group.ec2.id]
+
+  root_block_device {
+    volume_size = 8
+    volume_type = "gp3"
+    encrypted   = true
+  }
+
+  tags = {
+    Name = "${var.environment}-api"
   }
 }
