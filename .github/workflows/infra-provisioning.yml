@@ -1,0 +1,123 @@
+name: Infra Provisioning (Dev)
+
+# Triggered automatically on every push to main that touches Terraform code.
+# Also available as a manual trigger for re-runs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/infra-provisioning.yml'
+  workflow_dispatch:
+
+# Two parallel applies against the same tfstate would corrupt it.
+concurrency:
+  group: terraform-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write           # Required for Vault JWT auth via GitHub OIDC
+  pull-requests: write
+  security-events: write    # Required to upload Checkov SARIF to Security tab
+
+env:
+  TF_VERSION: "1.9.8"
+  TF_WORKING_DIR: terraform
+  AWS_REGION: eu-west-3
+  ENVIRONMENT: dev
+
+jobs:
+ 
+  # Task: Security scans run BEFORE any cloud credentials are issued.
+  # If a secret has been leaked or Checkov finds a HIGH/CRITICAL misconfig,
+  # the pipeline halts here and never reaches AWS.
+
+
+  security-scan:
+    name: Security Scans (Gitleaks + Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # Gitleaks needs full git history
+
+      - name: Gitleaks -> scan repo for leaked secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkov -> scan Terraform for misconfigurations
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: ${{ env.TF_WORKING_DIR }}
+          framework: terraform
+          output_format: cli,sarif
+          output_file_path: console,checkov-results.sarif
+          # Hard fail ONLY on HIGH and CRITICAL LOW/MEDIUM are reported but
+          # don't block the deploy 
+          check: ""
+          soft_fail_on: LOW,MEDIUM
+          quiet: true
+
+      - name: Upload Checkov SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov-results.sarif
+          category: checkov
+
+  # Task: Terraform Apply (only runs if security-scan passes)
+
+  terraform-apply:
+    name: Terraform Apply (Dev)
+    runs-on: ubuntu-latest
+    needs: security-scan
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKING_DIR }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+        # Repmplace whatever needs to be replaced for the vault and its AWS creds Mr SquidRings
+
+      - name: Import AWS credentials from Vault
+        id: vault
+        uses: hashicorp/vault-action@v3
+        with:
+          url: ${{ secrets.VAULT_ADDR }}
+          method: jwt
+          role: ${{ secrets.VAULT_ROLE }}
+          exportEnv: false
+          secrets: |
+            secret/data/aws/dev access_key | AWS_ACCESS_KEY_ID ;
+            secret/data/aws/dev secret_key | AWS_SECRET_ACCESS_KEY
+
+      - name: Export AWS credentials to job env
+        run: |
+          echo "AWS_ACCESS_KEY_ID=${{ steps.vault.outputs.AWS_ACCESS_KEY_ID }}" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=${{ steps.vault.outputs.AWS_SECRET_ACCESS_KEY }}" >> "$GITHUB_ENV"
+          echo "AWS_DEFAULT_REGION=${{ env.AWS_REGION }}" >> "$GITHUB_ENV"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+        continue-on-error: true   # don't block on formatting
+
+      - name: Terraform Init
+        run: terraform init -backend-config=env/dev/backend.tfbackend
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        run: terraform plan -var-file=env/dev/terraform.tfvars -out=tfplan
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve tfplan
