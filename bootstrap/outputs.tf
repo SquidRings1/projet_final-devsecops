@@ -1,7 +1,7 @@
-output "s3_bucket_name" {
-  value = aws_s3_bucket.s3_bucket_backend.id
+output "repository_url" {
+  value = aws_ecr_repository.ecr_registry.repository_url
 }
 
-output "s3_bucket_arn" {
-  value = aws_s3_bucket.s3_bucket_backend.arn
+output "repository_arn" {
+  value = aws_ecr_repository.ecr_registry.arn
 }
