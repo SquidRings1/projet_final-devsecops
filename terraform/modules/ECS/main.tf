@@ -90,7 +90,6 @@ resource "aws_launch_template" "ecs_asg" {
       #!/bin/bash
       echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" > /etc/ecs/ecs.config
       systemctl enable --now ecs
-      systemctl start ecs
     EOF
   )
 }
