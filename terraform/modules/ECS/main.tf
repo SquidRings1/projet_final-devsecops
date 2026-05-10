@@ -45,10 +45,10 @@ resource "aws_ecs_task_definition" "service" {
     host_path = "/ecs/service-storage"
   }
 
-  placement_constraints {
-    type       = "memberOf"
-    expression = "attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]"
-  }
+  # placement_constraints {
+  #   type       = "memberOf"
+  #   expression = "attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]"
+  # }
 }
 
 resource "aws_launch_template" "ecs_asg" {
