@@ -11,6 +11,7 @@ module "iam" {
   s3_bucket_name = var.s3_bucket_name
   s3_bucket_arn  = data.aws_s3_bucket.terraform_state.arn
   aws_region     = var.s3_aws_region
+  environment = var.environment
 }
 
 module "network" {
@@ -31,4 +32,13 @@ module "ec2" {
   public_subnet_ids     = module.network.public_subnet_ids
   ec2_security_group_id = module.network.ec2_security_group_id
   environment           = var.environment
+}
+
+module "ecs" {
+  source = "./modules/ECS"
+  environment              = var.environment
+  ecr_registry_url         = var.ecr_registry_url
+  private_subnet_ids       = module.network.private_subnet_ids
+  ecs_security_group_id    = module.network.ecs_security_group_id
+  ecs_instance_profile_arn = module.iam.ecs_instance_profile_arn
 }

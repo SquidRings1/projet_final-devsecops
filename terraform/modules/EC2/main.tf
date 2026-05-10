@@ -4,41 +4,44 @@ resource "aws_key_pair" "deployer" {
     public_key = file("~/.ssh/id_ed25519.pub")
 }
 
-resource "aws_instance" "admin" {
-  ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
-  instance_type = "t3.micro"
+resource "aws_launch_template" "ec2_template" {
+  name_prefix            = "ec2-"
+  image_id               = "ami-05d43d5e94bb6eb95"
+  instance_type          = "t3.micro"
+  vpc_security_group_ids = [var.ec2_security_group_id]
   key_name      = aws_key_pair.deployer.key_name
 
-  # call SG from main.tf in root with a link to the network module
-  subnet_id              = var.public_subnet_ids[0]
-  vpc_security_group_ids = [var.ec2_security_group_id]
-
-  root_block_device {
-    volume_size = 8
-    volume_type = "gp3"
-    encrypted   = true
+  block_device_mappings {
+    device_name = "/dev/xvda"
+    ebs {
+      volume_size           = 30
+      volume_type           = "gp3"
+      encrypted             = true
+      delete_on_termination = true
+    }
   }
+}
+
+resource "aws_instance" "admin" {
+  launch_template {
+    id      = aws_launch_template.ec2_template.id
+    version = "$Latest"
+  }
+
+  subnet_id = var.public_subnet_ids[0]
 
   tags = {
     Name = "${var.environment}-admin"
   }
 }
 
-
 resource "aws_instance" "api" {
-  ami           = "ami-05d43d5e94bb6eb95" # Amazon Linux 2023 — eu-west-3
-  instance_type = "t3.micro"
-  key_name      = aws_key_pair.deployer.key_name
-
-  # call SG from main.tf in root with a link to the network module
-  subnet_id              = var.public_subnet_ids[1]
-  vpc_security_group_ids = [var.ec2_security_group_id]
-
-  root_block_device {
-    volume_size = 8
-    volume_type = "gp3"
-    encrypted   = true
+  launch_template {
+    id      = aws_launch_template.ec2_template.id
+    version = "$Latest"
   }
+
+  subnet_id = var.public_subnet_ids[1]
 
   tags = {
     Name = "${var.environment}-api"

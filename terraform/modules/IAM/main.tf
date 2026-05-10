@@ -1,8 +1,10 @@
-# data "aws_s3_bucket" "tf_backend" {
-#   bucket = var.s3_bucket_name
-# }
+data "aws_caller_identity" "current" {}
 
-resource "aws_iam_policy" "tf_state_policy" {
+#################################
+#      S3 Terraform State       #
+#################################
+
+resource "aws_iam_policy" "s3_policy" {
   name        = "terraform-state-policy"
   description = "Policy for Terraform to access S3 tfstate bucket"
 
@@ -43,8 +45,9 @@ resource "aws_iam_policy" "tf_state_policy" {
   })
 }
 
-resource "aws_iam_role" "tf_role" {
-  name = "terraform-execution-role"
+resource "aws_iam_role" "s3_tfstate" {
+  name        = "terraform-execution-role"
+  description = "Role for Terraform execution"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -61,9 +64,37 @@ resource "aws_iam_role" "tf_role" {
 }
 
 resource "aws_iam_role_policy_attachment" "terraform_policy_attachment" {
-  role       = aws_iam_role.tf_role.name
-  policy_arn = aws_iam_policy.tf_state_policy.arn
+  role       = aws_iam_role.s3_tfstate.name
+  policy_arn = aws_iam_policy.s3_policy.arn
 }
 
 
-data "aws_caller_identity" "current" {}
+################################
+#             ECS              #
+################################
+
+resource "aws_iam_role" "ecs_instance_role" {
+  name        = "${var.environment}-ecs-instance-role"
+  description = "Role for ECS"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_instance_policy" {
+  role       = aws_iam_role.ecs_instance_role.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
+}
+
+resource "aws_iam_instance_profile" "ecs_instance_profile" {
+  name = "${var.environment}-ecs-instance-profile"
+  role = aws_iam_role.ecs_instance_role.name
+}
