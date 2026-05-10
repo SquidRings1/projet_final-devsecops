@@ -89,7 +89,7 @@ jobs:
           echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
           case $EXIT_CODE in
             0)
-              echo "drift_status=none" >> "$GITHUB_OUTPUT"
+              echo "drift_status=drift" >> "$GITHUB_OUTPUT"
               echo "::notice::No drift detected. infrastructure matches the code"
               ;;
             2)
