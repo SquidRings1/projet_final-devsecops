@@ -1,0 +1,6 @@
+s3_aws_region     = "eu-west-3"
+s3_bucket_name = "gocyc-dev-automate"
+environment    = "dev"
+db_identifier = "gocyc-dev-postgres"
+db_name = "gocycdevpostgresrds"
+ecr_registry_url = "873325492354.dkr.ecr.eu-west-3.amazonaws.com"
