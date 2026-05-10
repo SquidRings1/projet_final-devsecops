@@ -44,3 +44,25 @@ resource "aws_instance" "api" {
     Name = "${var.environment}-api"
   }
 }
+
+#########################
+#      ELASTIC IPs      #
+#########################
+locals {
+  instance_ids = [aws_instance.admin.id, aws_instance.api.id]
+}
+
+resource "aws_eip" "static_ips" {
+  count  = length(local.instance_ids)
+  domain = "vpc"
+
+  tags = {
+    Name = "${var.environment}-ec2-eip-${count.index + 1}"
+  }
+}
+
+resource "aws_eip_association" "eip_assoc" {
+  count         = length(local.instance_ids)
+  instance_id   = local.instance_ids[count.index]
+  allocation_id = aws_eip.static_ips[count.index].id
+}

@@ -111,17 +111,6 @@ resource "aws_route_table_association" "isolated" {
 #  SECURITY GROUPS      #
 #########################
 
-# ECS
-resource "aws_security_group" "ecs" {
-  name        = "${var.environment}-ecs-tasks-sg"
-  description = "Security group for ECS tasks"
-  vpc_id      = aws_vpc.main.id
-
-  tags = {
-    Name = "${var.environment}-ecs-tasks-sg"
-  }
-}
-
 # EC2
 resource "aws_security_group" "ec2" {
   name        = "${var.environment}-ec2-sg"
@@ -174,7 +163,7 @@ resource "aws_vpc_security_group_ingress_rule" "rds" {
   from_port                    = var.db_port
   to_port                      = var.db_port
   ip_protocol                  = "tcp"
-  referenced_security_group_id = aws_security_group.ecs.id # permet d'autoriser que les EC2, bloque tout autres choses genre un lambda / goal isolation
+  referenced_security_group_id = aws_security_group.ec2.id # permet d'autoriser que les EC2, bloque tout autres choses genre un lambda / goal isolation
 
   tags = {
     Name = "${var.environment}-rds-postgres-ingress"
@@ -187,18 +176,6 @@ resource "aws_vpc_security_group_ingress_rule" "rds" {
 # => based on terraform documentation recommendation                                         #
 # https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group #
 ##############################################################################################
-
-# ECS
-resource "aws_vpc_security_group_egress_rule" "ecs_all" {
-  security_group_id = aws_security_group.ecs.id
-  ip_protocol       = "-1"
-  cidr_ipv4         = "0.0.0.0/0"
-  description       = "Allow all outbound" # we don't really need to create restriction because it's out and not in hehe
-
-  tags = {
-    Name = "${var.environment}-ecs-egress"
-  }
-}
 
 # EC2
 resource "aws_vpc_security_group_egress_rule" "ec2_all" {
