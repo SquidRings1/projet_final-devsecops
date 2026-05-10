@@ -13,7 +13,7 @@ resource "aws_ecs_task_definition" "service" {
   container_definitions = jsonencode([
     {
       name   = "api"
-      image  = "${var.ecr_registry_url}/api:latest"
+      image  = "${var.ecr_registry_url_api}:latest"
       cpu    = 512
       memory = 1024
       portMappings = [
@@ -26,7 +26,7 @@ resource "aws_ecs_task_definition" "service" {
     },
     {
       name      = "admin"
-      image     = "${var.ecr_registry_url}/admin:latest"
+      image     = "${var.ecr_registry_url_admin}:latest"
       cpu       = 10
       memory    = 256
       essential = true

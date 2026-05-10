@@ -26,7 +26,12 @@ variable "db_name" {
   type        = string
 }
 
-variable "ecr_registry_url" {
+variable "ecr_registry_url_api" {
+  description = "ECR registry URL where image will be pull image"
+  type        = string
+}
+
+variable "ecr_registry_url_admin" {
   description = "ECR registry URL where image will be pull image"
   type        = string
 }

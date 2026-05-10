@@ -2,7 +2,11 @@ variable "environment" {
   type = string
 }
 
-variable "ecr_registry_url" {
+variable "ecr_registry_url_admin" {
+  type = string
+}
+
+variable "ecr_registry_url_api" {
   type = string
 }
 

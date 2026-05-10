@@ -37,7 +37,8 @@ module "ec2" {
 module "ecs" {
   source = "./modules/ECS"
   environment              = var.environment
-  ecr_registry_url         = var.ecr_registry_url
+  ecr_registry_url_admin   = var.ecr_registry_url_admin
+  ecr_registry_url_api     = var.ecr_registry_url_api
   private_subnet_ids       = module.network.private_subnet_ids
   ecs_security_group_id    = module.network.ecs_security_group_id
   ecs_instance_profile_arn = module.iam.ecs_instance_profile_arn
