@@ -24,5 +24,5 @@ variable "rds_azs" {
 
 variable "db_port" {
   type    = number
-  default = 5432
+  default = 3306
 }

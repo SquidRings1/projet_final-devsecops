@@ -1,6 +1,7 @@
 ##########################
 #                        #
-#      public -> ECS    #
+#      private -> ECS    #
+#      public -> EC2    #
 #      isolated -> RDS   #
 #                        #
 ##########################
@@ -34,6 +35,19 @@ resource "aws_internet_gateway" "igw" {
 #         SUBNETS       #
 #########################
 
+# ECS
+# nobody need to access them
+resource "aws_subnet" "private_subnets" {
+  count             = length(var.rds_subnets_cidr)
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = var.rds_subnets_cidr[count.index]
+  availability_zone = var.rds_azs[count.index]
+
+  tags = {
+    Name = "${var.environment}-private-subnet-${count.index + 1}"
+  }
+}
+
 # EC2
 resource "aws_subnet" "public_subnets" {
   count                   = length(var.ec2_subnets_cidr)
@@ -48,6 +62,7 @@ resource "aws_subnet" "public_subnets" {
 }
 
 # RDS
+# nobody need to access him
 resource "aws_subnet" "isolated_subnets" {
   count             = length(var.rds_subnets_cidr)
   vpc_id            = aws_vpc.main.id
@@ -111,6 +126,17 @@ resource "aws_route_table_association" "isolated" {
 #  SECURITY GROUPS      #
 #########################
 
+# ECS
+resource "aws_security_group" "ecs" {
+  name        = "${var.environment}-ecs-sg"
+  description = "Security group for ECS instances"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = "${var.environment}-ecs-sg"
+  }
+}
+
 # EC2
 resource "aws_security_group" "ec2" {
   name        = "${var.environment}-ec2-sg"
@@ -156,6 +182,48 @@ resource "aws_security_group" "rds" {
 # https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group #
 ##############################################################################################
 
+# ECS
+resource "aws_vpc_security_group_ingress_rule" "ecs_from_ec2" {
+  description              = "Allow EC2 instances"
+  security_group_id        = aws_security_group.ecs.id
+  from_port                = 0
+  to_port                  = 65535
+  ip_protocol              = "tcp"
+  referenced_security_group_id = aws_security_group.ec2.id
+
+  tags = {
+    Name = "${var.environment}-ecs-ingress-from-ec2"
+  }
+}
+
+# EC2 api
+resource "aws_vpc_security_group_ingress_rule" "ec2_api" {
+  description       = "Allow API"
+  security_group_id = aws_security_group.ec2.id
+  from_port         = 8080
+  to_port           = 8080
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = {
+    Name = "${var.environment}-ec2-api-ingress"
+  }
+}
+
+# EC2 admin
+resource "aws_vpc_security_group_ingress_rule" "ec2_admin" {
+  description       = "Allow admin"
+  security_group_id = aws_security_group.ec2.id
+  from_port         = 8081
+  to_port           = 8081
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = {
+    Name = "${var.environment}-ec2-admin-ingress"
+  }
+}
+
 # RDS
 resource "aws_vpc_security_group_ingress_rule" "rds" {
   description                  = "allow Postgres"
@@ -176,6 +244,18 @@ resource "aws_vpc_security_group_ingress_rule" "rds" {
 # => based on terraform documentation recommendation                                         #
 # https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group #
 ##############################################################################################
+
+# ECS
+resource "aws_vpc_security_group_egress_rule" "ecs_all" {
+  security_group_id = aws_security_group.ecs.id
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+  description       = "Allow outbound"
+
+  tags = {
+    Name = "${var.environment}-ecs-egress"
+  }
+}
 
 # EC2
 resource "aws_vpc_security_group_egress_rule" "ec2_all" {

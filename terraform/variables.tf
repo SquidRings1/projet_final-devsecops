@@ -25,3 +25,8 @@ variable "db_name" {
   description = "DB Instance name"
   type        = string
 }
+
+variable "ecr_registry_url" {
+  description = "ECR registry URL where image will be pull image"
+  type        = string
+}
