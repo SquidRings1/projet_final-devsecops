@@ -18,10 +18,17 @@ module "network" {
   environment = var.environment
 }
 
-module "rds" {
-  source               = "./modules/RDS"
-  db_subnet_group_name = module.network.rds_subnet_group_name
-  security_group_ids   = [module.network.rds_security_group_id]
-  db_identifier        = var.db_identifier
-  db_name              = var.db_name
+# module "rds" {
+#   source               = "./modules/RDS"
+#   db_subnet_group_name = module.network.rds_subnet_group_name
+#   security_group_ids   = [module.network.rds_security_group_id]
+#   db_identifier        = var.db_identifier
+#   db_name              = var.db_name
+# }
+
+module "ec2" {
+  source = "./modules/EC2"
+  public_subnet_ids     = module.network.public_subnet_ids
+  ec2_security_group_id = module.network.ec2_security_group_id
+  environment           = var.environment
 }
