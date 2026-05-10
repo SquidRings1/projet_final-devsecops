@@ -1,0 +1,153 @@
+name: Infra Drift Detection
+run-name: Drift check on ${{ inputs.env || 'dev' }} 
+
+# Autorun every day at 6AM to catch any manual changes made in the AWS console that were not done through Terraform
+# aka Drift 
+# Can also be triggered manually 
+# terraform plan -detailed-exitcode returns:
+# 0 = no changes (AWS matches the Terraform code)
+# 1 = error (something went wrong)
+# 2 = drift (AWS differs from the Terraform code)
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'Env to check'
+        type: choice
+        options:
+          - dev
+          - prd
+        required: true
+        default: dev
+permissions:
+  contents: read
+  issues: write  # Needed to open an alert issue when drift is detected
+env:
+  TF_LOG: INFO
+  TF_VERSION: "1.9.8"
+jobs:
+
+  # TASk Drift Detection
+  # Runs a terraform plan and inspects the exit code
+  # If AWS has been changed manually (exit code 2), it opens a GitHub Issue
+  # with the diff attached and fails the job, red X visual alert so we can see the issues clearly
+  drift-detection:
+    name: Detect Terraform Drift (${{ inputs.env || 'dev' }})
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.env || 'dev' }}  # Scheduled runs default to dev
+    defaults:
+      run:
+        working-directory: terraform  
+    env:
+      ENV_NAME: ${{ inputs.env || 'dev' }} 
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v4
+
+      # Check that the required secrets exist before doing anything with AWS
+      # Fail early with a clear message 
+      - name: Verify required secrets
+        run: |
+          if [ -z "${{ secrets.AWS_ACCESS_KEY }}" ]; then
+            echo "::error::Secret AWS_ACCESS_KEY is not set. add it under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+          if [ -z "${{ secrets.AWS_SECRET_KEY }}" ]; then
+            echo "::error::Secret AWS_SECRET_KEY is not set. add it under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+      # AWS Creds
+      - name: Configure AWS credentials
+        run: |
+          echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY }}" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_KEY }}" >> "$GITHUB_ENV"
+      - name: Terraform Setup
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - name: Terraform Init
+        run: terraform init -backend-config=env/${{ env.ENV_NAME }}/backend.tfbackend
+
+      # Runs the plan with -detailed-exitcode.
+      # continue-on-error is required here because exit code 2 would otherwise stop the job before we can read the result and open the issue
+      - name: Terraform Plan with detailed  exitcode
+        id: plan
+        continue-on-error: true
+        run: |
+          set +e
+          terraform plan \
+            -var-file=env/${ENV_NAME}/terraform.tfvars \
+            -detailed-exitcode \
+            -no-color \
+            -out=tfplan.binary \
+            > plan_output.txt 2>&1
+          EXIT_CODE=$?
+          set -e
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          case $EXIT_CODE in
+            0)
+              echo "drift_status=drift" >> "$GITHUB_OUTPUT"
+              echo "::notice::No drift detected. infrastructure matches the code"
+              ;;
+            2)
+              echo "drift_status=drift" >> "$GITHUB_OUTPUT"
+              echo "::warning::DRIFT DETECTED ! AWS differs from Terraform code !"
+              ;;
+            *)
+              echo "drift_status=error" >> "$GITHUB_OUTPUT"
+              echo "::error::terraform plan failed with exit code $EXIT_CODE"
+              ;;
+          esac
+          cat plan_output.txt
+
+      - name: Generate human-readable plan diff
+        if: steps.plan.outputs.drift_status == 'drift'
+        run: |
+          terraform show -no-color tfplan.binary > plan_diff.txt
+          head -c 60000 plan_diff.txt > plan_diff_truncated.txt
+      # Opens a GitHub Issue listing what drifted, check Issues tab notifications in Github
+      - name: Report Drift 
+        if: steps.plan.outputs.drift_status == 'drift'
+        uses: actions/github-script@v7
+        env:
+          CURRENT_ENV: ${{ env.ENV_NAME }}
+        with:
+          script: |
+            const fs = require('fs');
+            
+            // plan output we saved earlier
+            let terraformDiff = '';
+            try {
+              terraformDiff = fs.readFileSync('terraform/plan_diff_truncated.txt', 'utf8');
+            } catch (err) {
+              terraformDiff = 'Could not load diff file... check logs.';
+            }
+            // ticket 
+            const ticketTitle = `[ALERTE] Drift detected frère. ${process.env.CURRENT_ENV}`;
+            const ticketBody = `
+            ### :rotating_light: Infra Alert
+            Manual changes were found in AWS for the **${process.env.CURRENT_ENV}** env.
+            **Action Link:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}
+            **Details from Terraform:**
+            \`\`\`hcl
+            ${terraformDiff}
+            \`\`\`
+            _Note: This issue was created automaitcally by the drift detection pipleine._
+            `;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: ticketTitle,
+              body: ticketBody,
+              labels: ['drift', 'security-alert']
+            });
+      # Fails the job with notifications in actions
+      - name: Fail job if drift detected
+        if: steps.plan.outputs.drift_status == 'drift'
+        run: exit 1
+      - name: Fail job if plan encounters errors
+        if: steps.plan.outputs.drift_status == 'error'
+        run: exit 1
