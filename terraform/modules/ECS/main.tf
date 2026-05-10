@@ -6,6 +6,7 @@ resource "aws_ecs_cluster" "main" {
   name = "gocyc-${var.environment}-ecs-cluster"
 }
 
+# TODO: add cloudwatch logs
 resource "aws_ecs_task_definition" "service" {
   family                   = "${var.environment}-service"
   network_mode             = "bridge"
@@ -14,7 +15,7 @@ resource "aws_ecs_task_definition" "service" {
     {
       name   = "api"
       image  = "${var.ecr_registry_url_api}:latest"
-      cpu    = 512
+      cpu    = 128
       memory = 1024
       portMappings = [
         {
@@ -27,7 +28,7 @@ resource "aws_ecs_task_definition" "service" {
     {
       name      = "admin"
       image     = "${var.ecr_registry_url_admin}:latest"
-      cpu       = 10
+      cpu       = 128
       memory    = 256
       essential = true
       portMappings = [
