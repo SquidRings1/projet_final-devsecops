@@ -51,27 +51,6 @@ resource "aws_ecs_task_definition" "service" {
   }
 }
 
-resource "aws_ecs_service" "main" {
-  name            = "${var.environment}-service"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.service.arn
-  desired_count   = 1
-  force_new_deployment = true
-
-  capacity_provider_strategy {
-    capacity_provider = aws_ecs_capacity_provider.ec2.name
-    weight            = 1
-  }
-
-  ordered_placement_strategy {
-    type  = "spread"
-    field = "attribute:ecs.availability-zone"
-  }
-
-  depends_on = [aws_ecs_cluster_capacity_providers.ec2]
-}
-
-# Be carefull when you see this, this is template for ECS not EC2
 resource "aws_launch_template" "ecs_asg" {
   name_prefix   = "ecs-asg-"
   image_id      = data.aws_ssm_parameter.ecs_node_ami.value
@@ -80,7 +59,7 @@ resource "aws_launch_template" "ecs_asg" {
   vpc_security_group_ids = [var.ecs_security_group_id]
 
   iam_instance_profile {
-    arn = var.ecs_instance_profile_arn # To have access to ECR
+    arn = var.ecs_instance_profile_arn
   }
 
   block_device_mappings {
@@ -93,12 +72,14 @@ resource "aws_launch_template" "ecs_asg" {
     }
   }
 
-  user_data = base64encode(<<-EOF
-      #!/bin/bash
-      echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" > /etc/ecs/ecs.config
-      systemctl enable --now ecs
-    EOF
-  )
+
+user_data = base64encode(<<-EOF
+#!/bin/bash
+echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
+echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
+systemctl enable --now amazon-ecs-agent
+EOF
+)
 }
 
 resource "aws_autoscaling_group" "ecs_asg" {
@@ -145,4 +126,25 @@ resource "aws_ecs_cluster_capacity_providers" "ec2" {
     capacity_provider = aws_ecs_capacity_provider.ec2.name
     weight            = 1
   }
+}
+
+
+resource "aws_ecs_service" "main" {
+  name            = "${var.environment}-service"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.service.arn
+  desired_count   = 1
+  force_new_deployment = true
+
+  capacity_provider_strategy {
+    capacity_provider = aws_ecs_capacity_provider.ec2.name
+    weight            = 1
+  }
+
+  ordered_placement_strategy {
+    type  = "spread"
+    field = "attribute:ecs.availability-zone"
+  }
+
+  depends_on = [aws_ecs_cluster_capacity_providers.ec2]
 }
