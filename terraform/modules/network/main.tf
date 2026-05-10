@@ -37,11 +37,12 @@ resource "aws_internet_gateway" "igw" {
 
 # ECS
 # nobody need to access them
-resource "aws_subnet" "private_subnets" {
+resource "aws_subnet" "ecs_public" {
   count             = length(var.ecs_subnets_cidr)
   vpc_id            = aws_vpc.main.id
   cidr_block        = var.ecs_subnets_cidr[count.index]
   availability_zone = var.rds_azs[count.index]
+  map_public_ip_on_launch = true
 
   tags = {
     Name = "${var.environment}-private-subnet-${count.index + 1}"
@@ -49,12 +50,12 @@ resource "aws_subnet" "private_subnets" {
 }
 
 # EC2
-resource "aws_subnet" "public_subnets" {
+resource "aws_subnet" "ec2_public" {
   count                   = length(var.ec2_subnets_cidr)
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.ec2_subnets_cidr[count.index]
   availability_zone       = var.rds_azs[count.index]
-  map_public_ip_on_launch = true # maybe use elastic IPs
+  map_public_ip_on_launch = true
 
   tags = {
     Name = "${var.environment}-ec2-subnet-${count.index + 1}"
@@ -92,9 +93,15 @@ resource "aws_route_table" "public_rt" {
   }
 }
 
-resource "aws_route_table_association" "public" {
+resource "aws_route_table_association" "ecs_public" {
+  count          = length(var.ecs_subnets_cidr)
+  subnet_id      = aws_subnet.ecs_public[count.index].id
+  route_table_id = aws_route_table.public_rt.id
+}
+
+resource "aws_route_table_association" "ec2_public" {
   count          = length(var.ec2_subnets_cidr)
-  subnet_id      = aws_subnet.public_subnets[count.index].id
+  subnet_id      = aws_subnet.ec2_public[count.index].id
   route_table_id = aws_route_table.public_rt.id
 }
 
@@ -154,22 +161,6 @@ resource "aws_security_group" "rds" {
   description = "Security group for RDS"
   vpc_id      = aws_vpc.main.id
 
-
-  # ingress {
-  #   description = "allow Postgres"
-  #   from_port   = var.db_port
-  #   to_port     = var.db_port
-  #   protocol    = "tcp"
-  #   cidr_blocks = [var.vpc_cidr]
-  # }
-
-  # egress {
-  #   from_port   = 0
-  #   to_port     = 0
-  #   protocol    = "-1"
-  #   cidr_blocks = ["0.0.0.0/0"]
-  # }
-
   tags = {
     Name = "${var.environment}-rds-sg"
   }
@@ -183,13 +174,12 @@ resource "aws_security_group" "rds" {
 ##############################################################################################
 
 # ECS
-resource "aws_vpc_security_group_ingress_rule" "ecs_from_ec2" {
-  description              = "Allow EC2 instances"
-  security_group_id        = aws_security_group.ecs.id
-  from_port                = 0
-  to_port                  = 65535
-  ip_protocol              = "tcp"
-  referenced_security_group_id = aws_security_group.ec2.id
+resource "aws_vpc_security_group_ingress_rule" "ecs_api" {
+  security_group_id = aws_security_group.ecs.id
+  from_port         = 8080
+  to_port           = 8080
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
 
   tags = {
     Name = "${var.environment}-ecs-ingress-from-ec2"
@@ -198,7 +188,6 @@ resource "aws_vpc_security_group_ingress_rule" "ecs_from_ec2" {
 
 # EC2 api
 resource "aws_vpc_security_group_ingress_rule" "ec2_api" {
-  description       = "Allow API"
   security_group_id = aws_security_group.ec2.id
   from_port         = 8080
   to_port           = 8080
@@ -212,7 +201,6 @@ resource "aws_vpc_security_group_ingress_rule" "ec2_api" {
 
 # EC2 admin
 resource "aws_vpc_security_group_ingress_rule" "ec2_admin" {
-  description       = "Allow admin"
   security_group_id = aws_security_group.ec2.id
   from_port         = 8081
   to_port           = 8081
@@ -226,7 +214,6 @@ resource "aws_vpc_security_group_ingress_rule" "ec2_admin" {
 
 # RDS
 resource "aws_vpc_security_group_ingress_rule" "rds" {
-  description                  = "allow Postgres"
   security_group_id            = aws_security_group.rds.id
   from_port                    = var.db_port
   to_port                      = var.db_port
@@ -246,15 +233,12 @@ resource "aws_vpc_security_group_ingress_rule" "rds" {
 ##############################################################################################
 
 # ECS
-resource "aws_vpc_security_group_egress_rule" "ecs_all" {
+resource "aws_vpc_security_group_ingress_rule" "ecs_admin" {
   security_group_id = aws_security_group.ecs.id
-  ip_protocol       = "-1"
+  from_port         = 8081
+  to_port           = 8081
+  ip_protocol       = "tcp"
   cidr_ipv4         = "0.0.0.0/0"
-  description       = "Allow outbound"
-
-  tags = {
-    Name = "${var.environment}-ecs-egress"
-  }
 }
 
 # EC2
@@ -262,7 +246,6 @@ resource "aws_vpc_security_group_egress_rule" "ec2_all" {
   security_group_id = aws_security_group.ec2.id
   ip_protocol       = "-1"
   cidr_ipv4         = "0.0.0.0/0"
-  description       = "Allow outbound" # we don't really need to create restriction because it's out and not in hehe
 
   tags = {
     Name = "${var.environment}-ec2-egress"
@@ -274,7 +257,6 @@ resource "aws_vpc_security_group_egress_rule" "rds_all" {
   security_group_id = aws_security_group.rds.id
   ip_protocol       = "-1"
   cidr_ipv4         = "0.0.0.0/0"
-  description       = "Allow outbound" # we don't really need to create restriction because it's out and not in hehe
 
   tags = {
     Name = "${var.environment}-rds-postgres-egress"

@@ -99,7 +99,7 @@ resource "aws_autoscaling_group" "ecs_asg" {
   desired_capacity    = 2
   max_size            = 2
   min_size            = 2
-  vpc_zone_identifier = var.private_subnet_ids
+  vpc_zone_identifier = var.public_subnet_ids
 
   launch_template {
     id      = aws_launch_template.ecs_asg.id

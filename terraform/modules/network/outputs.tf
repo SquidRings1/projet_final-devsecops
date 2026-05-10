@@ -2,12 +2,12 @@ output "vpc_id" {
   value = aws_vpc.main.id
 }
 
-output "public_subnet_ids" {
-  value = aws_subnet.public_subnets[*].id
+output "public_ecs_subnet_ids" {
+  value = aws_subnet.ecs_public[*].id
 }
 
-output "private_subnet_ids" {
-  value = aws_subnet.private_subnets[*].id
+output "public_ec2_subnet_ids" {
+  value = aws_subnet.ec2_public[*].id
 }
 
 # RDS don't need output here because he already consume him in aws_db_subnet_group so RDS module just recive group name
