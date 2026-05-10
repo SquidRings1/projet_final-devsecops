@@ -79,7 +79,7 @@ resource "aws_launch_template" "ecs_asg" {
   block_device_mappings {
     device_name = "/dev/xvda"
     ebs {
-      volume_size           = 8
+      volume_size           = 30
       volume_type           = "gp3"
       encrypted             = true
       delete_on_termination = true
@@ -88,7 +88,8 @@ resource "aws_launch_template" "ecs_asg" {
 
   user_data = base64encode(<<-EOF
       #!/bin/bash
-      echo ECS_CLUSTER=${aws_ecs_cluster.main.name} >> /etc/ecs/ecs.config;
+      echo ECS_CLUSTER=${aws_ecs_cluster.main.name} >> /etc/ecs/ecs.config
+      systemctl start ecs
     EOF
   )
 }

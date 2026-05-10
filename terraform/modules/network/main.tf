@@ -38,9 +38,9 @@ resource "aws_internet_gateway" "igw" {
 # ECS
 # nobody need to access them
 resource "aws_subnet" "private_subnets" {
-  count             = length(var.rds_subnets_cidr)
+  count             = length(var.ecs_subnets_cidr)
   vpc_id            = aws_vpc.main.id
-  cidr_block        = var.rds_subnets_cidr[count.index]
+  cidr_block        = var.ecs_subnets_cidr[count.index]
   availability_zone = var.rds_azs[count.index]
 
   tags = {
