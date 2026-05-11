@@ -1,3 +1,78 @@
+locals {
+  prometheus_yml = <<-YAML
+    global:
+      scrape_interval: 15s
+
+    scrape_configs:
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:9090']
+
+      - job_name: 'cadvisor'
+        static_configs:
+          - targets:
+              - '${var.api_host_private_ip}:8083'
+              - '${var.admin_host_private_ip}:8083'
+  YAML
+
+  compose_yml = <<-YAML
+    name: monitoring
+
+    services:
+      prometheus:
+        image: prom/prometheus:v3.11.3
+        restart: unless-stopped
+        volumes:
+          - /opt/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+          - prometheus_data:/prometheus
+        ports:
+          - "9090:9090"
+
+      grafana:
+        image: grafana/grafana:13.0.1
+        restart: unless-stopped
+        environment:
+          - GF_SECURITY_ADMIN_PASSWORD=${var.grafana_admin_password}
+        volumes:
+          - grafana_data:/var/lib/grafana
+        ports:
+          - "3000:3000"
+
+    volumes:
+      prometheus_data:
+      grafana_data:
+  YAML
+
+  user_data = <<-EOF
+#!/bin/bash
+set -eux
+
+# ECS Configuration
+mkdir -p /ecs/service-storage
+chmod 755 /ecs/service-storage
+
+echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
+echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
+systemctl enable --now amazon-ecs-agent
+
+# Monitoring Stack Setup
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+mkdir -p /opt/monitoring
+cat > /opt/monitoring/prometheus.yml <<'PROM'
+${local.prometheus_yml}
+PROM
+cat > /opt/monitoring/docker-compose.yml <<'COMPOSE'
+${local.compose_yml}
+COMPOSE
+
+cd /opt/monitoring && docker compose up -d
+EOF
+}
+
 data "aws_ssm_parameter" "ecs_node_ami" {
   name = "/aws/service/ecs/optimized-ami/amazon-linux-2/recommended/image_id"
 }
@@ -165,6 +240,14 @@ chmod 755 /ecs/service-storage
 echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
+
+# Start cAdvisor
+systemctl enable --now docker
+docker run -d --name cadvisor --privileged --restart=always \
+  -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
+  -v /var/lib/docker/:/var/lib/docker:ro \
+  -p 8083:8080 \
+  gcr.io/cadvisor/cadvisor:v0.55.1
 EOF
   )
 }
