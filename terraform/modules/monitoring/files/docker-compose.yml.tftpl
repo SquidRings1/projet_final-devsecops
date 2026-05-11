@@ -24,6 +24,17 @@ services:
     ports:
       - "80:3000"
 
+  loki:
+    image: grafana/loki:3.2.0
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - /opt/monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:

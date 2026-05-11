@@ -47,6 +47,19 @@ resource "aws_vpc_security_group_ingress_rule" "prometheus" {
   }
 }
 
+# Promtail on each ECS host pushes logs to Loki here.
+resource "aws_vpc_security_group_ingress_rule" "loki_from_ecs" {
+  security_group_id            = aws_security_group.monitoring.id
+  from_port                    = 3100
+  to_port                      = 3100
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = var.ecs_security_group_id
+
+  tags = {
+    Name = "${var.environment}-loki-from-ecs"
+  }
+}
+
 resource "aws_vpc_security_group_egress_rule" "monitoring_all" {
   security_group_id = aws_security_group.monitoring.id
   ip_protocol       = "-1"
@@ -91,6 +104,13 @@ resource "aws_s3_object" "prometheus_config" {
     api_host_ip   = var.api_host_private_ip
     admin_host_ip = var.admin_host_private_ip
   }))
+}
+
+resource "aws_s3_object" "loki_config" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/loki/loki-config.yml"
+  source = "${path.module}/files/loki/loki-config.yml"
+  etag   = filemd5("${path.module}/files/loki/loki-config.yml")
 }
 
 resource "aws_s3_object" "compose" {
@@ -188,6 +208,7 @@ resource "aws_instance" "monitoring" {
   ami                    = var.ami_id
   instance_type          = "t3.small"
   subnet_id              = var.subnet_id
+  private_ip             = var.private_ip
   vpc_security_group_ids = [aws_security_group.monitoring.id]
   iam_instance_profile   = aws_iam_instance_profile.monitoring.name
   user_data              = local.user_data
@@ -212,6 +233,7 @@ resource "aws_instance" "monitoring" {
     aws_s3_object.grafana_dashboards_provider,
     aws_s3_object.grafana_dashboard_cadvisor,
     aws_s3_object.prometheus_config,
+    aws_s3_object.loki_config,
     aws_s3_object.compose,
   ]
 }

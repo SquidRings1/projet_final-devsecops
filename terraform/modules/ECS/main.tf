@@ -138,6 +138,40 @@ docker run -d --name cadvisor --privileged --restart=always \
   -v /var/lib/docker/:/var/lib/docker:ro \
   -p 8083:8080 \
   gcr.io/cadvisor/cadvisor:v0.55.1
+
+# promtail — ships docker container logs to the monitoring host's Loki on :3100.
+mkdir -p /opt/promtail
+cat > /opt/promtail/promtail.yml <<'PROMTAIL'
+server:
+  http_listen_port: 9080
+positions:
+  filename: /tmp/positions.yaml
+clients:
+  - url: http://${var.loki_host_ip}:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: docker
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+    pipeline_stages:
+      - json:
+          expressions:
+            output: log
+            stream: stream
+            time: time
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+      - output:
+          source: output
+PROMTAIL
+
+docker run -d --name promtail --restart=always \
+  -v /opt/promtail/promtail.yml:/etc/promtail/config.yml:ro \
+  -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
+  grafana/promtail:3.2.0 -config.file=/etc/promtail/config.yml
 EOF
   )
 }
@@ -179,6 +213,40 @@ docker run -d --name cadvisor --privileged --restart=always \
   -v /var/lib/docker/:/var/lib/docker:ro \
   -p 8083:8080 \
   gcr.io/cadvisor/cadvisor:v0.55.1
+
+# promtail — ships docker container logs to the monitoring host's Loki on :3100.
+mkdir -p /opt/promtail
+cat > /opt/promtail/promtail.yml <<'PROMTAIL'
+server:
+  http_listen_port: 9080
+positions:
+  filename: /tmp/positions.yaml
+clients:
+  - url: http://${var.loki_host_ip}:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: docker
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+    pipeline_stages:
+      - json:
+          expressions:
+            output: log
+            stream: stream
+            time: time
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+      - output:
+          source: output
+PROMTAIL
+
+docker run -d --name promtail --restart=always \
+  -v /opt/promtail/promtail.yml:/etc/promtail/config.yml:ro \
+  -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
+  grafana/promtail:3.2.0 -config.file=/etc/promtail/config.yml
 EOF
   )
 }

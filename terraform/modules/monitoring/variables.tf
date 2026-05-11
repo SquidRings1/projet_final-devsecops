@@ -35,6 +35,16 @@ variable "ami_id" {
   type        = string
 }
 
+variable "private_ip" {
+  description = "Fixed private IP for the monitoring host so ECS nodes can target Loki at a known address"
+  type        = string
+}
+
+variable "ecs_security_group_id" {
+  description = "ECS SG id, granted ingress to Loki :3100 and Prometheus :9090 on the monitoring host"
+  type        = string
+}
+
 variable "grafana_admin_password" {
   type      = string
   sensitive = true
