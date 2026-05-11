@@ -22,3 +22,13 @@ variable "db_password_ssm_arn" {
   description = "SSM SecureString ARN for the DB password (granted to the ECS task execution role)"
   type        = string
 }
+
+variable "app_key_api_ssm_arn" {
+  description = "SSM SecureString ARN for the api Laravel APP_KEY"
+  type        = string
+}
+
+variable "app_key_admin_ssm_arn" {
+  description = "SSM SecureString ARN for the admin Laravel APP_KEY"
+  type        = string
+}

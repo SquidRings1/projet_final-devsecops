@@ -143,9 +143,13 @@ resource "aws_iam_role_policy" "ecs_task_execution_ssm" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameters"]
-        Resource = var.db_password_ssm_arn
+        Effect = "Allow"
+        Action = ["ssm:GetParameters"]
+        Resource = [
+          var.db_password_ssm_arn,
+          var.app_key_api_ssm_arn,
+          var.app_key_admin_ssm_arn,
+        ]
       },
       {
         Effect   = "Allow"
