@@ -218,10 +218,10 @@ resource "aws_vpc_security_group_ingress_rule" "rds" {
   from_port                    = var.db_port
   to_port                      = var.db_port
   ip_protocol                  = "tcp"
-  referenced_security_group_id = aws_security_group.ec2.id # permet d'autoriser que les EC2, bloque tout autres choses genre un lambda / goal isolation
+  referenced_security_group_id = aws_security_group.ecs.id # permet d'autoriser que les EC2, bloque tout autres choses genre un lambda / goal isolation
 
   tags = {
-    Name = "${var.environment}-rds-postgres-ingress"
+    Name = "${var.environment}-rds-mariadb-ingress"
   }
 }
 
@@ -266,6 +266,6 @@ resource "aws_vpc_security_group_egress_rule" "rds_all" {
   cidr_ipv4         = "0.0.0.0/0"
 
   tags = {
-    Name = "${var.environment}-rds-postgres-egress"
+    Name = "${var.environment}-rds-mariadb-egress"
   }
 }
