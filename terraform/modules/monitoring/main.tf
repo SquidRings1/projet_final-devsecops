@@ -165,9 +165,12 @@ locals {
     #!/bin/bash
     set -eux
 
-    # ECS-optimized Amazon Linux 2 AMI: Docker + AWS CLI pre-installed.
-    # Just ensure docker is running and add the compose plugin.
+    # ECS-optimized Amazon Linux 2 has Docker but NOT AWS CLI; install it.
+    yum install -y awscli
+
     systemctl enable --now docker
+
+    # Compose plugin
     mkdir -p /usr/local/lib/docker/cli-plugins
     curl -fsSL https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-x86_64 \
       -o /usr/local/lib/docker/cli-plugins/docker-compose
