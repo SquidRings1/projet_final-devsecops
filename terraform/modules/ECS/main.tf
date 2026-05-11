@@ -6,16 +6,6 @@ resource "aws_ecs_cluster" "main" {
   name = "gocyc-${var.environment}-ecs-cluster"
 }
 
-resource "aws_cloudwatch_log_group" "api" {
-  name              = "/ecs/${var.environment}/service-api"
-  retention_in_days = 7
-}
-
-resource "aws_cloudwatch_log_group" "admin" {
-  name              = "/ecs/${var.environment}/service-admin"
-  retention_in_days = 7
-}
-
 resource "aws_ecs_task_definition" "service_api" {
   family                   = "${var.environment}-service-api"
   network_mode             = "bridge"
@@ -48,14 +38,6 @@ resource "aws_ecs_task_definition" "service_api" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = aws_cloudwatch_log_group.api.name
-          awslogs-region        = "eu-west-3"
-          awslogs-stream-prefix = "ecs"
-        }
-      }
     }
   ])
 
@@ -102,14 +84,6 @@ resource "aws_ecs_task_definition" "service_admin" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = aws_cloudwatch_log_group.admin.name
-          awslogs-region        = "eu-west-3"
-          awslogs-stream-prefix = "ecs"
-        }
-      }
     }
   ])
 
