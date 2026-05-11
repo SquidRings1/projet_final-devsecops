@@ -31,12 +31,12 @@ module "network" {
 # }
 
 # values from outputs.tf
-module "ec2" {
-  source                = "./modules/EC2"
-  public_subnet_ids     = module.network.public_ec2_subnet_ids
-  ec2_security_group_id = module.network.ec2_security_group_id
-  environment           = var.environment
-}
+# module "ec2" {
+#   source                = "./modules/EC2"
+#   public_subnet_ids     = module.network.public_ec2_subnet_ids
+#   ec2_security_group_id = module.network.ec2_security_group_id
+#   environment           = var.environment
+# }
 
 # values from outputs.tf
 module "ecs" {
