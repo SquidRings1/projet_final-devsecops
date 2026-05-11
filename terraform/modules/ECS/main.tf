@@ -10,19 +10,32 @@ resource "aws_ecs_task_definition" "service_api" {
   family                   = "${var.environment}-service-api"
   network_mode             = "bridge"
   requires_compatibilities = ["EC2"]
+  execution_role_arn       = var.ecs_task_execution_role_arn
   container_definitions = jsonencode([
     {
-      name   = "api"
-      image  = "${var.ecr_registry_url_api}:latest"
-      cpu    = 128
-      memory = 1024
-      essential = true 
+      name      = "api"
+      image     = "${var.ecr_registry_url_api}:latest"
+      cpu       = 128
+      memory    = 1024
+      essential = true
       portMappings = [
         {
           containerPort = 8080
           hostPort      = 8081
           protocol      = "tcp"
         }
+      ]
+      environment = [
+        { name = "APP_ENV", value = var.environment },
+        { name = "DB_CONNECTION", value = "mysql" },
+        { name = "DB_HOST", value = var.db_host },
+        { name = "DB_PORT", value = tostring(var.db_port) },
+        { name = "DB_DATABASE", value = var.db_name },
+        { name = "DB_USERNAME", value = var.db_username },
+        { name = "DB_OWNER", value = "false" },
+      ]
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
     }
   ])
@@ -46,6 +59,7 @@ resource "aws_ecs_task_definition" "service_admin" {
   family                   = "${var.environment}-service-admin"
   network_mode             = "bridge"
   requires_compatibilities = ["EC2"]
+  execution_role_arn       = var.ecs_task_execution_role_arn
   container_definitions = jsonencode([
     {
       name      = "admin"
@@ -59,6 +73,18 @@ resource "aws_ecs_task_definition" "service_admin" {
           hostPort      = 8080
           protocol      = "tcp"
         }
+      ]
+      environment = [
+        { name = "APP_ENV", value = var.environment },
+        { name = "DB_CONNECTION", value = "mysql" },
+        { name = "DB_HOST", value = var.db_host },
+        { name = "DB_PORT", value = tostring(var.db_port) },
+        { name = "DB_DATABASE", value = var.db_name },
+        { name = "DB_USERNAME", value = var.db_username },
+        { name = "DB_OWNER", value = "true" },
+      ]
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
     }
   ])
@@ -100,7 +126,7 @@ resource "aws_launch_template" "ecs_asg_api" {
   }
 
 
-user_data = base64encode(<<-EOF
+  user_data = base64encode(<<-EOF
 #!/bin/bash
 mkdir -p /ecs/service-storage
 chmod 755 /ecs/service-storage
@@ -109,7 +135,7 @@ echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
 EOF
-)
+  )
 }
 
 resource "aws_launch_template" "ecs_asg_admin" {
@@ -134,7 +160,7 @@ resource "aws_launch_template" "ecs_asg_admin" {
   }
 
 
-user_data = base64encode(<<-EOF
+  user_data = base64encode(<<-EOF
 #!/bin/bash
 mkdir -p /ecs/service-storage
 chmod 755 /ecs/service-storage
@@ -143,7 +169,7 @@ echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
 EOF
-)
+  )
 }
 
 resource "aws_autoscaling_group" "ecs_asg_api" {
@@ -188,7 +214,7 @@ resource "aws_ecs_capacity_provider" "ec2_api" {
   name = "${var.environment}-ecs-ec2-api-cp"
 
   auto_scaling_group_provider {
-    auto_scaling_group_arn = aws_autoscaling_group.ecs_asg_api.arn
+    auto_scaling_group_arn         = aws_autoscaling_group.ecs_asg_api.arn
     managed_termination_protection = "DISABLED"
 
     managed_scaling {
@@ -204,7 +230,7 @@ resource "aws_ecs_capacity_provider" "ec2_admin" {
   name = "${var.environment}-ecs-ec2-admin-cp"
 
   auto_scaling_group_provider {
-    auto_scaling_group_arn = aws_autoscaling_group.ecs_asg_admin.arn
+    auto_scaling_group_arn         = aws_autoscaling_group.ecs_asg_admin.arn
     managed_termination_protection = "DISABLED"
 
     managed_scaling {
@@ -228,10 +254,10 @@ resource "aws_ecs_cluster_capacity_providers" "ec2" {
 }
 
 resource "aws_ecs_service" "ec2_api" {
-  name            = "${var.environment}-service-api"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.service_api.arn
-  desired_count   = 1
+  name                 = "${var.environment}-service-api"
+  cluster              = aws_ecs_cluster.main.id
+  task_definition      = aws_ecs_task_definition.service_api.arn
+  desired_count        = 1
   force_new_deployment = true
 
   capacity_provider_strategy {
@@ -248,10 +274,10 @@ resource "aws_ecs_service" "ec2_api" {
 }
 
 resource "aws_ecs_service" "ec2_admin" {
-  name            = "${var.environment}-service-admin"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.service_admin.arn
-  desired_count   = 1
+  name                 = "${var.environment}-service-admin"
+  cluster              = aws_ecs_cluster.main.id
+  task_definition      = aws_ecs_task_definition.service_admin.arn
+  desired_count        = 1
   force_new_deployment = true
 
   capacity_provider_strategy {

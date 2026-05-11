@@ -26,6 +26,12 @@ variable "db_name" {
   type        = string
 }
 
+variable "db_username" {
+  description = "DB master username"
+  type        = string
+  default     = "hq"
+}
+
 variable "ecr_registry_url_api" {
   description = "ECR registry URL where image will be pull image"
   type        = string
