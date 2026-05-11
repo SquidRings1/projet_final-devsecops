@@ -89,14 +89,10 @@ module "ecs" {
 #       Monitoring       #
 ##########################
 
-data "aws_ami" "al2023" {
-  most_recent = true
-  owners      = ["amazon"]
-
-  filter {
-    name   = "name"
-    values = ["al2023-ami-2023.*-x86_64"]
-  }
+# Use the same ECS-optimized Amazon Linux 2 AMI the ECS hosts use.
+# Docker is pre-installed; we just add the compose plugin in user_data.
+data "aws_ssm_parameter" "monitoring_ami" {
+  name = "/aws/service/ecs/optimized-ami/amazon-linux-2/recommended/image_id"
 }
 
 data "aws_instances" "api_host" {
@@ -131,7 +127,7 @@ module "monitoring" {
   vpc_id                = module.network.vpc_id
   subnet_id             = module.network.public_ecs_subnet_ids[0]
   s3_bucket_name        = var.s3_bucket_name
-  ami_id                = data.aws_ami.al2023.id
+  ami_id                = data.aws_ssm_parameter.monitoring_ami.value
   api_host_private_ip   = one(data.aws_instances.api_host.private_ips)
   admin_host_private_ip = one(data.aws_instances.admin_host.private_ips)
 }

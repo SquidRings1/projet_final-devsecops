@@ -165,8 +165,8 @@ locals {
     #!/bin/bash
     set -eux
 
-    # Install Docker + Compose plugin (Amazon Linux 2023).
-    dnf install -y docker
+    # ECS-optimized Amazon Linux 2 AMI: Docker + AWS CLI pre-installed.
+    # Just ensure docker is running and add the compose plugin.
     systemctl enable --now docker
     mkdir -p /usr/local/lib/docker/cli-plugins
     curl -fsSL https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-x86_64 \
