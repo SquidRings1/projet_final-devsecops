@@ -17,3 +17,8 @@ variable "aws_region" {
   type        = string
   default     = "eu-west-3"
 }
+
+variable "db_password_ssm_arn" {
+  description = "SSM SecureString ARN for the DB password (granted to the ECS task execution role)"
+  type        = string
+}

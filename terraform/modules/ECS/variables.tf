@@ -23,3 +23,28 @@ variable "ecs_instance_profile_arn" {
   description = "IAM instance profile ARN for ECS nodes"
   type        = string
 }
+
+variable "ecs_task_execution_role_arn" {
+  description = "IAM role ARN used by ECS to pull images and fetch secrets"
+  type        = string
+}
+
+variable "db_host" {
+  type = string
+}
+
+variable "db_port" {
+  type = number
+}
+
+variable "db_name" {
+  type = string
+}
+
+variable "db_username" {
+  type = string
+}
+
+variable "db_password_ssm_arn" {
+  type = string
+}
