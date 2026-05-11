@@ -67,6 +67,13 @@ module "rds" {
   db_password          = random_password.db.result
 }
 
+# Fixed private IP for the monitoring host so promtail on each ECS host has
+# a stable target. Picked at the high end of the ecs_public subnet 10.0.5.0/24,
+# clear of AWS auto-assignments.
+locals {
+  monitoring_private_ip = "10.0.5.250"
+}
+
 module "ecs" {
   source                      = "./modules/ECS"
   environment                 = var.environment
@@ -83,6 +90,7 @@ module "ecs" {
   db_password_ssm_arn         = aws_ssm_parameter.db_password.arn
   app_key_api_ssm_arn         = aws_ssm_parameter.app_key_api.arn
   app_key_admin_ssm_arn       = aws_ssm_parameter.app_key_admin.arn
+  loki_host_ip                = local.monitoring_private_ip
 }
 
 ##########################
@@ -130,6 +138,8 @@ module "monitoring" {
   ami_id                = data.aws_ssm_parameter.monitoring_ami.value
   api_host_private_ip   = one(data.aws_instances.api_host.private_ips)
   admin_host_private_ip = one(data.aws_instances.admin_host.private_ips)
+  private_ip            = local.monitoring_private_ip
+  ecs_security_group_id = module.network.ecs_security_group_id
 }
 
 # Let prometheus on the monitoring host scrape cadvisor :8083 on the ECS hosts.

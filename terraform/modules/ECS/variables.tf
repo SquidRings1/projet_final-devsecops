@@ -56,3 +56,8 @@ variable "app_key_api_ssm_arn" {
 variable "app_key_admin_ssm_arn" {
   type = string
 }
+
+variable "loki_host_ip" {
+  description = "Private IP of the monitoring host where Loki accepts pushed logs on :3100"
+  type        = string
+}
