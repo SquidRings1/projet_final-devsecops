@@ -84,3 +84,65 @@ module "ecs" {
   app_key_api_ssm_arn         = aws_ssm_parameter.app_key_api.arn
   app_key_admin_ssm_arn       = aws_ssm_parameter.app_key_admin.arn
 }
+
+##########################
+#       Monitoring       #
+##########################
+
+data "aws_ami" "al2023" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-x86_64"]
+  }
+}
+
+data "aws_instances" "api_host" {
+  filter {
+    name   = "tag:aws:autoscaling:groupName"
+    values = ["${var.environment}-ecs-asg-api"]
+  }
+  filter {
+    name   = "instance-state-name"
+    values = ["pending", "running"]
+  }
+  depends_on = [module.ecs]
+}
+
+data "aws_instances" "admin_host" {
+  filter {
+    name   = "tag:aws:autoscaling:groupName"
+    values = ["${var.environment}-ecs-asg-admin"]
+  }
+  filter {
+    name   = "instance-state-name"
+    values = ["pending", "running"]
+  }
+  depends_on = [module.ecs]
+}
+
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  environment           = var.environment
+  vpc_id                = module.network.vpc_id
+  subnet_id             = module.network.public_ecs_subnet_ids[0]
+  ami_id                = data.aws_ami.al2023.id
+  api_host_private_ip   = one(data.aws_instances.api_host.private_ips)
+  admin_host_private_ip = one(data.aws_instances.admin_host.private_ips)
+}
+
+# Let prometheus on the monitoring host scrape cadvisor :8083 on the ECS hosts.
+resource "aws_vpc_security_group_ingress_rule" "ecs_cadvisor_from_monitoring" {
+  security_group_id            = module.network.ecs_security_group_id
+  from_port                    = 8083
+  to_port                      = 8083
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = module.monitoring.monitoring_sg_id
+
+  tags = {
+    Name = "${var.environment}-ecs-cadvisor-from-monitoring"
+  }
+}
