@@ -173,16 +173,17 @@ resource "aws_security_group" "rds" {
 # https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group #
 ##############################################################################################
 
-# ECS
-resource "aws_vpc_security_group_ingress_rule" "ecs_api" {
+# ECS — both services serve on host port 80 (each on its own EC2 instance,
+# fronted by Cloudflare which terminates HTTPS).
+resource "aws_vpc_security_group_ingress_rule" "ecs_http" {
   security_group_id = aws_security_group.ecs.id
-  from_port         = 8080
-  to_port           = 8080
+  from_port         = 80
+  to_port           = 80
   ip_protocol       = "tcp"
   cidr_ipv4         = "0.0.0.0/0"
 
   tags = {
-    Name = "${var.environment}-ecs-ingress-from-ec2"
+    Name = "${var.environment}-ecs-http"
   }
 }
 

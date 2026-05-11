@@ -21,7 +21,7 @@ resource "aws_ecs_task_definition" "service_api" {
       portMappings = [
         {
           containerPort = 8080
-          hostPort      = 8081
+          hostPort      = 80
           protocol      = "tcp"
         }
       ]
@@ -68,7 +68,7 @@ resource "aws_ecs_task_definition" "service_admin" {
       portMappings = [
         {
           containerPort = 8080
-          hostPort      = 8080
+          hostPort      = 80
           protocol      = "tcp"
         }
       ]
@@ -297,3 +297,4 @@ resource "aws_ecs_service" "ec2_admin" {
 
   depends_on = [aws_ecs_cluster_capacity_providers.ec2]
 }
+
