@@ -87,6 +87,25 @@ resource "aws_ecs_task_definition" "service_admin" {
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
         { name = "APP_KEY", valueFrom = var.app_key_admin_ssm_arn },
       ]
+    },
+    {
+      name      = "monitoring"
+      image     = "${var.ecr_registry_url_monitoring}:latest"
+      cpu       = 256
+      memory    = 512
+      essential = false
+      portMappings = [
+        {
+          containerPort = 3000,
+          hostPort      = 3000,
+          protocol      = "tcp"
+        },
+        {
+          containerPort = 9090,
+          hostPort      = 9090,
+          protocol      = "tcp"
+        }
+      ]
     }
   ])
 
@@ -165,6 +184,14 @@ chmod 755 /ecs/service-storage
 echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
+
+# Start cAdvisor
+systemctl enable --now docker
+docker run -d --name cadvisor --privileged --restart=always \
+  -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
+  -v /var/lib/docker/:/var/lib/docker:ro \
+  -p 8083:8080 \
+  gcr.io/cadvisor/cadvisor:v0.55.1
 EOF
   )
 }

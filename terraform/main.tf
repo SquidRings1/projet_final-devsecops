@@ -71,6 +71,7 @@ module "ecs" {
   source                      = "./modules/ECS"
   environment                 = var.environment
   ecr_registry_url_admin      = var.ecr_registry_url_admin
+  ecr_registry_url_monitoring = var.ecr_registry_url_monitoring
   ecr_registry_url_api        = var.ecr_registry_url_api
   public_subnet_ids           = module.network.public_ecs_subnet_ids
   ecs_security_group_id       = module.network.ecs_security_group_id

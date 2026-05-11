@@ -242,6 +242,45 @@ resource "aws_vpc_security_group_ingress_rule" "ecs_admin" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# Grafana for ECS
+resource "aws_vpc_security_group_ingress_rule" "ecs_grafana" {
+  security_group_id = aws_security_group.ecs.id
+  from_port         = 3000
+  to_port           = 3000
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = {
+    Name = "${var.environment}-ecs-grafana"
+  }
+}
+
+# Prometheus for ECS
+resource "aws_vpc_security_group_ingress_rule" "ecs_prometheus" {
+  security_group_id = aws_security_group.ecs.id
+  from_port         = 9090
+  to_port           = 9090
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = {
+    Name = "${var.environment}-ecs-prometheus"
+  }
+}
+
+# cAdvisor for ECS
+resource "aws_vpc_security_group_ingress_rule" "ecs_cadvisor" {
+  security_group_id            = aws_security_group.ecs.id
+  referenced_security_group_id = aws_security_group.ecs.id
+  from_port                    = 8083
+  to_port                      = 8083
+  ip_protocol                  = "tcp"
+
+  tags = {
+    Name = "${var.environment}-ecs-cadvisor"
+  }
+}
+
 resource "aws_vpc_security_group_egress_rule" "ecs_all" {
   security_group_id = aws_security_group.ecs.id
   ip_protocol       = "-1"
