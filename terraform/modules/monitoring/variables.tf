@@ -2,12 +2,21 @@ variable "environment" {
   type = string
 }
 
+variable "aws_region" {
+  type = string
+}
+
 variable "vpc_id" {
   type = string
 }
 
 variable "subnet_id" {
   description = "Public subnet to launch the monitoring host into"
+  type        = string
+}
+
+variable "s3_bucket_name" {
+  description = "Bucket where provisioning assets are uploaded (under monitoring/ prefix)"
   type        = string
 }
 

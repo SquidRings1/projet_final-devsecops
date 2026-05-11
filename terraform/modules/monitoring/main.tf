@@ -1,3 +1,18 @@
+###################################################
+#  Monitoring host: docker host running             #
+#  prometheus + grafana, fed by cadvisor on the     #
+#  ECS instances.                                   #
+#                                                   #
+#  Provisioning files (datasources, dashboards,     #
+#  prometheus.yml, docker-compose.yml) are uploaded #
+#  to S3 by terraform and pulled by the EC2 at      #
+#  boot via the instance role.                      #
+###################################################
+
+############
+#  SG       #
+############
+
 resource "aws_security_group" "monitoring" {
   name        = "${var.environment}-monitoring-sg"
   description = "SG for the prometheus+grafana host"
@@ -38,73 +53,129 @@ resource "aws_vpc_security_group_egress_rule" "monitoring_all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Inlined compose + prometheus.yml are baked into user_data. Edits here
-# require a terraform apply (instance gets replaced).
+##############################################
+#  S3 objects: provisioning assets            #
+#  Uploaded into the existing tf state bucket #
+#  under the monitoring/ prefix.              #
+##############################################
+
+resource "aws_s3_object" "grafana_datasources" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/grafana/datasources.yml"
+  source = "${path.module}/files/grafana/datasources.yml"
+  etag   = filemd5("${path.module}/files/grafana/datasources.yml")
+}
+
+resource "aws_s3_object" "grafana_dashboards_provider" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/grafana/dashboards.yml"
+  source = "${path.module}/files/grafana/dashboards.yml"
+  etag   = filemd5("${path.module}/files/grafana/dashboards.yml")
+}
+
+resource "aws_s3_object" "grafana_dashboard_cadvisor" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/grafana/dashboards/cadvisor.json"
+  source = "${path.module}/files/grafana/dashboards/cadvisor.json"
+  etag   = filemd5("${path.module}/files/grafana/dashboards/cadvisor.json")
+}
+
+resource "aws_s3_object" "prometheus_config" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/prometheus/prometheus.yml"
+  content = templatefile("${path.module}/files/prometheus/prometheus.yml.tftpl", {
+    api_host_ip   = var.api_host_private_ip
+    admin_host_ip = var.admin_host_private_ip
+  })
+  etag = md5(templatefile("${path.module}/files/prometheus/prometheus.yml.tftpl", {
+    api_host_ip   = var.api_host_private_ip
+    admin_host_ip = var.admin_host_private_ip
+  }))
+}
+
+resource "aws_s3_object" "compose" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/docker-compose.yml"
+  content = templatefile("${path.module}/files/docker-compose.yml.tftpl", {
+    grafana_admin_password = var.grafana_admin_password
+  })
+  etag = md5(templatefile("${path.module}/files/docker-compose.yml.tftpl", {
+    grafana_admin_password = var.grafana_admin_password
+  }))
+}
+
+##############
+#  IAM       #
+##############
+
+resource "aws_iam_role" "monitoring" {
+  name = "${var.environment}-monitoring-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "monitoring_s3_read" {
+  name = "${var.environment}-monitoring-s3-read"
+  role = aws_iam_role.monitoring.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "arn:aws:s3:::${var.s3_bucket_name}/monitoring/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = "arn:aws:s3:::${var.s3_bucket_name}"
+        Condition = {
+          StringLike = {
+            "s3:prefix" = ["monitoring/*", "monitoring"]
+          }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "monitoring_ssm" {
+  role       = aws_iam_role.monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "monitoring" {
+  name = "${var.environment}-monitoring-instance-profile"
+  role = aws_iam_role.monitoring.name
+}
+
+##############
+#  EC2       #
+##############
+
 locals {
-  prometheus_yml = <<-YAML
-    global:
-      scrape_interval: 15s
-
-    scrape_configs:
-      - job_name: 'prometheus'
-        static_configs:
-          - targets: ['localhost:9090']
-
-      - job_name: 'cadvisor'
-        static_configs:
-          - targets:
-              - '${var.api_host_private_ip}:8083'
-              - '${var.admin_host_private_ip}:8083'
-  YAML
-
-  compose_yml = <<-YAML
-    name: monitoring
-
-    services:
-      prometheus:
-        image: prom/prometheus:v3.11.3
-        restart: unless-stopped
-        volumes:
-          - /opt/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-          - prometheus_data:/prometheus
-        ports:
-          - "9090:9090"
-
-      grafana:
-        image: grafana/grafana:13.0.1
-        restart: unless-stopped
-        environment:
-          - GF_SECURITY_ADMIN_PASSWORD=${var.grafana_admin_password}
-        volumes:
-          - grafana_data:/var/lib/grafana
-        ports:
-          - "3000:3000"
-
-    volumes:
-      prometheus_data:
-      grafana_data:
-  YAML
-
   user_data = <<-EOF
     #!/bin/bash
     set -eux
-    dnf update -y || yum update -y
-    dnf install -y docker || yum install -y docker
-    systemctl enable --now docker
 
-    # docker compose plugin (Amazon Linux 2023 + AL2 fallback)
+    # Install Docker + Compose plugin (Amazon Linux 2023).
+    dnf install -y docker
+    systemctl enable --now docker
     mkdir -p /usr/local/lib/docker/cli-plugins
     curl -fsSL https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-x86_64 \
       -o /usr/local/lib/docker/cli-plugins/docker-compose
     chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
+    # Pull provisioning assets uploaded by terraform.
     mkdir -p /opt/monitoring
-    cat > /opt/monitoring/prometheus.yml <<'PROM'
-    ${local.prometheus_yml}
-    PROM
-    cat > /opt/monitoring/docker-compose.yml <<'COMPOSE'
-    ${local.compose_yml}
-    COMPOSE
+    aws s3 sync s3://${var.s3_bucket_name}/monitoring/ /opt/monitoring/ --region ${var.aws_region}
 
     cd /opt/monitoring && docker compose up -d
   EOF
@@ -115,6 +186,7 @@ resource "aws_instance" "monitoring" {
   instance_type          = "t3.small"
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.monitoring.id]
+  iam_instance_profile   = aws_iam_instance_profile.monitoring.name
   user_data              = local.user_data
 
   root_block_device {
@@ -126,4 +198,13 @@ resource "aws_instance" "monitoring" {
   tags = {
     Name = "${var.environment}-monitoring"
   }
+
+  # Make sure all provisioning assets are in S3 before the instance boots.
+  depends_on = [
+    aws_s3_object.grafana_datasources,
+    aws_s3_object.grafana_dashboards_provider,
+    aws_s3_object.grafana_dashboard_cadvisor,
+    aws_s3_object.prometheus_config,
+    aws_s3_object.compose,
+  ]
 }

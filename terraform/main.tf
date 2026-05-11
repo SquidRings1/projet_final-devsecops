@@ -127,8 +127,10 @@ module "monitoring" {
   source = "./modules/monitoring"
 
   environment           = var.environment
+  aws_region            = var.s3_aws_region
   vpc_id                = module.network.vpc_id
   subnet_id             = module.network.public_ecs_subnet_ids[0]
+  s3_bucket_name        = var.s3_bucket_name
   ami_id                = data.aws_ami.al2023.id
   api_host_private_ip   = one(data.aws_instances.api_host.private_ips)
   admin_host_private_ip = one(data.aws_instances.admin_host.private_ips)
