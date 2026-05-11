@@ -6,6 +6,16 @@ resource "aws_ecs_cluster" "main" {
   name = "gocyc-${var.environment}-ecs-cluster"
 }
 
+resource "aws_cloudwatch_log_group" "api" {
+  name              = "/ecs/${var.environment}/service-api"
+  retention_in_days = 7
+}
+
+resource "aws_cloudwatch_log_group" "admin" {
+  name              = "/ecs/${var.environment}/service-admin"
+  retention_in_days = 7
+}
+
 resource "aws_ecs_task_definition" "service_api" {
   family                   = "${var.environment}-service-api"
   network_mode             = "bridge"
@@ -27,6 +37,7 @@ resource "aws_ecs_task_definition" "service_api" {
       ]
       environment = [
         { name = "APP_ENV", value = var.environment },
+        { name = "LOG_CHANNEL", value = "stderr" },
         { name = "DB_CONNECTION", value = "mysql" },
         { name = "DB_HOST", value = var.db_host },
         { name = "DB_PORT", value = tostring(var.db_port) },
@@ -37,6 +48,14 @@ resource "aws_ecs_task_definition" "service_api" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.api.name
+          awslogs-region        = "eu-west-3"
+          awslogs-stream-prefix = "ecs"
+        }
+      }
     }
   ])
 
@@ -49,10 +68,6 @@ resource "aws_ecs_task_definition" "service_api" {
     type       = "memberOf"
     expression = "attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]"
   }
-
-  # placement_constraints {
-  # type = "distinctInstance"
-  # }
 }
 
 resource "aws_ecs_task_definition" "service_admin" {
@@ -76,6 +91,7 @@ resource "aws_ecs_task_definition" "service_admin" {
       ]
       environment = [
         { name = "APP_ENV", value = var.environment },
+        { name = "LOG_CHANNEL", value = "stderr" },
         { name = "DB_CONNECTION", value = "mysql" },
         { name = "DB_HOST", value = var.db_host },
         { name = "DB_PORT", value = tostring(var.db_port) },
@@ -86,6 +102,14 @@ resource "aws_ecs_task_definition" "service_admin" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
       ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.admin.name
+          awslogs-region        = "eu-west-3"
+          awslogs-stream-prefix = "ecs"
+        }
+      }
     }
   ])
 
@@ -98,10 +122,6 @@ resource "aws_ecs_task_definition" "service_admin" {
     type       = "memberOf"
     expression = "attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]"
   }
-
-  # placement_constraints {
-  # type = "distinctInstance"
-  # }
 }
 
 resource "aws_launch_template" "ecs_asg_api" {
@@ -259,6 +279,11 @@ resource "aws_ecs_service" "ec2_api" {
   task_definition      = aws_ecs_task_definition.service_api.arn
   desired_count        = 1
   force_new_deployment = true
+  # One-at-a-time deploys: stop old task before starting new.
+  # Required because bridge-mode tasks have static hostPort, so two
+  # revisions can't run on the same host simultaneously.
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
 
   capacity_provider_strategy {
     capacity_provider = aws_ecs_capacity_provider.ec2_api.name
@@ -274,11 +299,13 @@ resource "aws_ecs_service" "ec2_api" {
 }
 
 resource "aws_ecs_service" "ec2_admin" {
-  name                 = "${var.environment}-service-admin"
-  cluster              = aws_ecs_cluster.main.id
-  task_definition      = aws_ecs_task_definition.service_admin.arn
-  desired_count        = 1
-  force_new_deployment = true
+  name                               = "${var.environment}-service-admin"
+  cluster                            = aws_ecs_cluster.main.id
+  task_definition                    = aws_ecs_task_definition.service_admin.arn
+  desired_count                      = 1
+  force_new_deployment               = true
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
 
   capacity_provider_strategy {
     capacity_provider = aws_ecs_capacity_provider.ec2_admin.name
