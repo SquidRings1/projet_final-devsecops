@@ -20,8 +20,9 @@ services:
       - /opt/monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - /opt/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
+    # Bind to host port 80 so Cloudflare can proxy on the standard HTTPS port.
     ports:
-      - "3000:3000"
+      - "80:3000"
 
 volumes:
   prometheus_data:

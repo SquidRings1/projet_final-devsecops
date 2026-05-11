@@ -25,8 +25,8 @@ resource "aws_security_group" "monitoring" {
 
 resource "aws_vpc_security_group_ingress_rule" "grafana" {
   security_group_id = aws_security_group.monitoring.id
-  from_port         = 3000
-  to_port           = 3000
+  from_port         = 80
+  to_port           = 80
   ip_protocol       = "tcp"
   cidr_ipv4         = "0.0.0.0/0"
 
@@ -191,6 +191,10 @@ resource "aws_instance" "monitoring" {
   vpc_security_group_ids = [aws_security_group.monitoring.id]
   iam_instance_profile   = aws_iam_instance_profile.monitoring.name
   user_data              = local.user_data
+  # Cloud-init only runs user_data once per instance; an in-place update to
+  # the user_data attribute won't re-execute the script. Force replacement
+  # when the script changes so the new instance boots through cloud-init fresh.
+  user_data_replace_on_change = true
 
   root_block_device {
     volume_size = 30
