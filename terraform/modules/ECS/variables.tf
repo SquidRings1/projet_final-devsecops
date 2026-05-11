@@ -10,11 +10,6 @@ variable "ecr_registry_url_api" {
   type = string
 }
 
-variable "ecr_registry_url_monitoring" {
-  type = string
-}
-
-
 variable "public_subnet_ids" {
   description = "Private subnets for ECS ASG"
   type        = list(string)

@@ -41,8 +41,3 @@ variable "ecr_registry_url_admin" {
   description = "ECR registry URL where image will be pull image"
   type        = string
 }
-
-variable "ecr_registry_url_monitoring" {
-  description = "ECR registry URL for monitoring stack image"
-  type        = string
-}
