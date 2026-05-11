@@ -131,6 +131,13 @@ chmod 755 /ecs/service-storage
 echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
+
+# cadvisor — per-container metrics scraped by the monitoring host's prometheus on :8083.
+docker run -d --name cadvisor --privileged --restart=always \
+  -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
+  -v /var/lib/docker/:/var/lib/docker:ro \
+  -p 8083:8080 \
+  gcr.io/cadvisor/cadvisor:v0.55.1
 EOF
   )
 }
@@ -165,6 +172,13 @@ chmod 755 /ecs/service-storage
 echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
+
+# cadvisor — per-container metrics scraped by the monitoring host's prometheus on :8083.
+docker run -d --name cadvisor --privileged --restart=always \
+  -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
+  -v /var/lib/docker/:/var/lib/docker:ro \
+  -p 8083:8080 \
+  gcr.io/cadvisor/cadvisor:v0.55.1
 EOF
   )
 }
