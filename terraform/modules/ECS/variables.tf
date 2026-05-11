@@ -48,3 +48,11 @@ variable "db_username" {
 variable "db_password_ssm_arn" {
   type = string
 }
+
+variable "app_key_api_ssm_arn" {
+  type = string
+}
+
+variable "app_key_admin_ssm_arn" {
+  type = string
+}

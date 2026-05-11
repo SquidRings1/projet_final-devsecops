@@ -17,13 +17,39 @@ resource "aws_ssm_parameter" "db_password" {
   value = random_password.db.result
 }
 
+# Laravel APP_KEY: base64-encoded 32 random bytes, prefixed with "base64:".
+# Separate keys per service so admin and api don't share session encryption.
+resource "random_password" "app_key_api" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "app_key_admin" {
+  length  = 32
+  special = false
+}
+
+resource "aws_ssm_parameter" "app_key_api" {
+  name  = "/${var.environment}/app/api/app_key"
+  type  = "SecureString"
+  value = "base64:${base64encode(random_password.app_key_api.result)}"
+}
+
+resource "aws_ssm_parameter" "app_key_admin" {
+  name  = "/${var.environment}/app/admin/app_key"
+  type  = "SecureString"
+  value = "base64:${base64encode(random_password.app_key_admin.result)}"
+}
+
 module "iam" {
-  source              = "./modules/IAM"
-  s3_bucket_name      = var.s3_bucket_name
-  s3_bucket_arn       = data.aws_s3_bucket.terraform_state.arn
-  aws_region          = var.s3_aws_region
-  environment         = var.environment
-  db_password_ssm_arn = aws_ssm_parameter.db_password.arn
+  source                = "./modules/IAM"
+  s3_bucket_name        = var.s3_bucket_name
+  s3_bucket_arn         = data.aws_s3_bucket.terraform_state.arn
+  aws_region            = var.s3_aws_region
+  environment           = var.environment
+  db_password_ssm_arn   = aws_ssm_parameter.db_password.arn
+  app_key_api_ssm_arn   = aws_ssm_parameter.app_key_api.arn
+  app_key_admin_ssm_arn = aws_ssm_parameter.app_key_admin.arn
 }
 
 module "network" {
@@ -55,4 +81,6 @@ module "ecs" {
   db_name                     = var.db_name
   db_username                 = var.db_username
   db_password_ssm_arn         = aws_ssm_parameter.db_password.arn
+  app_key_api_ssm_arn         = aws_ssm_parameter.app_key_api.arn
+  app_key_admin_ssm_arn       = aws_ssm_parameter.app_key_admin.arn
 }

@@ -37,6 +37,7 @@ resource "aws_ecs_task_definition" "service_api" {
       ]
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
+        { name = "APP_KEY", valueFrom = var.app_key_api_ssm_arn },
       ]
     }
   ])
@@ -83,6 +84,7 @@ resource "aws_ecs_task_definition" "service_admin" {
       ]
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
+        { name = "APP_KEY", valueFrom = var.app_key_admin_ssm_arn },
       ]
     }
   ])
