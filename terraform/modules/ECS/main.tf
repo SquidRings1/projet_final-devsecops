@@ -81,6 +81,7 @@ resource "aws_ecs_task_definition" "service_admin" {
         { name = "DB_DATABASE", value = var.db_name },
         { name = "DB_USERNAME", value = var.db_username },
         { name = "DB_OWNER", value = "true" },
+        { name = "RUN_SEEDERS", value = "true" },
       ]
       secrets = [
         { name = "DB_PASSWORD", valueFrom = var.db_password_ssm_arn },
