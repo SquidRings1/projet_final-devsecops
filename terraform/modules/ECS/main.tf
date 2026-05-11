@@ -17,6 +17,7 @@ resource "aws_ecs_task_definition" "service" {
       image  = "${var.ecr_registry_url_api}:latest"
       cpu    = 128
       memory = 1024
+      essential = true 
       portMappings = [
         {
           containerPort = 8080
@@ -50,12 +51,16 @@ resource "aws_ecs_task_definition" "service" {
   #   type       = "memberOf"
   #   expression = "attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]"
   # }
+
+  placement_constraints {
+  type = "distinctInstance"
+  }
 }
 
 resource "aws_launch_template" "ecs_asg" {
   name_prefix   = "ecs-asg-"
   image_id      = data.aws_ssm_parameter.ecs_node_ami.value
-  instance_type = "t3.micro"
+  instance_type = "t3.small"
 
   vpc_security_group_ids = [var.ecs_security_group_id]
 
@@ -76,6 +81,9 @@ resource "aws_launch_template" "ecs_asg" {
 
 user_data = base64encode(<<-EOF
 #!/bin/bash
+mkdir -p /ecs/service-storage
+chmod 755 /ecs/service-storage
+
 echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
 echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
 systemctl enable --now amazon-ecs-agent
@@ -134,7 +142,7 @@ resource "aws_ecs_service" "main" {
   name            = "${var.environment}-service"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.service.arn
-  desired_count   = 1
+  desired_count   = 2
   force_new_deployment = true
 
   capacity_provider_strategy {
