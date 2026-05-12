@@ -37,45 +37,7 @@
 
 ### High-level
 
-```
-                 ┌─────────────────────────────────────────┐
-                 │           Cloudflare (DNS + Proxy)      │
-                 │  admin.exegide.com / api.exegide.com    │
-                 │       monitoring.exegide.com            │
-                 │     (Flexible SSL: edge HTTPS,          │
-                 │      origin HTTP on :80)                │
-                 └────────────────────┬────────────────────┘
-                                      │ HTTP/80
-                                      ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                         AWS Cloud (eu-west-3)                   │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │                     VPC (10.0.0.0/16)                     │  │
-│  │                                                            │  │
-│  │  Public subnets — 10.0.5.0/24, 10.0.6.0/24                │  │
-│  │    ECS hosts: api EC2 (port 80) + admin EC2 (port 80)     │  │
-│  │    Monitoring EC2 (private IP pinned to 10.0.5.250)       │  │
-│  │    Plus cadvisor :8083 + promtail on each ECS host        │  │
-│  │                                                            │  │
-│  │  Public subnets — 10.0.3.0/24, 10.0.4.0/24 (reserved/EC2  │  │
-│  │    module commented out)                                  │  │
-│  │                                                            │  │
-│  │  Isolated subnets — 10.0.1.0/24, 10.0.2.0/24              │  │
-│  │    RDS MariaDB (no internet route)                        │  │
-│  │                                                            │  │
-│  │  IGW for public egress; no NAT (cost-free path)           │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ECS Cluster: gocyc-dev-ecs-cluster                              │
-│    • dev-service-api: container 8080 → host 80                   │
-│    • dev-service-admin: container 8080 → host 80                 │
-│      (admin owns the schema: migrations + seeders on boot)       │
-│                                                                  │
-│  ECR: gocyc-ecr-dev-api, gocyc-ecr-dev-admin                     │
-│  SSM: /dev/rds/db_password, /dev/app/{api,admin}/app_key         │
-│  S3: gocyc-dev-automate (terraform state + monitoring assets)    │
-└─────────────────────────────────────────────────────────────────┘
-```
+<img width="1824" height="656" alt="image" src="https://github.com/user-attachments/assets/64fe957f-b8db-44bc-b6d3-f8bf4980e9ef" />
 
 ### Deployment flow
 
