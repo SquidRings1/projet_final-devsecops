@@ -1,4 +1,4 @@
-# Technical Documentation - GoCyc DevSecOps Infrastructure
+# Technical Documentation — GoCyc DevSecOps Infrastructure
 
 ## Table of Contents
 1. [Project Overview](#project-overview)
@@ -17,195 +17,171 @@
 
 ---
 
-<img width="1824" height="656" alt="image" src="https://github.com/user-attachments/assets/253c3d20-3f68-4b6b-92cd-c85c7855abff" />
-
-
 ## Project Overview
 
-**GoCyc DevSecOps** is a comprehensive Infrastructure-as-Code (IaC) project using Terraform to deploy and manage a containerized application infrastructure on AWS. The project follows a DevSecOps approach with emphasis on security, monitoring, and automation.
+**GoCyc DevSecOps** is an Infrastructure-as-Code project using Terraform to deploy and manage a containerized Laravel application (api + admin) on AWS. The project follows a DevSecOps approach with emphasis on security-by-default, observability, and CI-driven deployment.
 
 ### Key Features
-- **Dual-phase deployment**: Bootstrap phase (state backend setup) and main infrastructure phase
-- **Multi-environment support**: Dev and production environments with separate configurations
-- **Container orchestration**: Amazon ECS with EC2 launch type
-- **Database**: MariaDB RDS instance with encryption
-- **Monitoring**: Prometheus + Grafana + Loki stack for metrics and logging
-- **Security**: IAM roles, security groups, parameter store for secrets
-- **State management**: Remote state stored in S3 with versioning
+- **Dual-phase deployment:** bootstrap (state backend + ECR) and main infrastructure
+- **Multi-environment ready:** dev and prd tfvars; currently only dev is provisioned
+- **Container orchestration:** Amazon ECS with EC2 launch type (bridge network mode)
+- **Database:** MariaDB 11.4 on RDS, isolated from the internet, encrypted at rest
+- **Monitoring:** Prometheus + Grafana + Loki stack on a dedicated EC2, fed by cAdvisor + Promtail on each ECS host
+- **Secrets:** SSM Parameter Store SecureStrings for DB password and Laravel APP_KEYs
+- **Edge TLS:** Cloudflare in front of admin / api / monitoring (Flexible SSL, origin serves HTTP)
+- **CI-driven deploy:** GitHub Actions workflows in the HQ app repo build images and run `terraform apply` against this repo via a PAT-authenticated checkout
 
 ---
 
 ## Architecture
 
-### High-Level Architecture
+### High-level
 
 ```
+                 ┌─────────────────────────────────────────┐
+                 │           Cloudflare (DNS + Proxy)      │
+                 │  admin.exegide.com / api.exegide.com    │
+                 │       monitoring.exegide.com            │
+                 │     (Flexible SSL: edge HTTPS,          │
+                 │      origin HTTP on :80)                │
+                 └────────────────────┬────────────────────┘
+                                      │ HTTP/80
+                                      ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                         AWS Cloud                               │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │                     VPC (gocyc-vpc)                      │  │
-│  │  CIDR: 10.0.0.0/16                                        │  │
+│                         AWS Cloud (eu-west-3)                   │
+│  ┌───────────────────────────────────────────────────────────┐  │
+│  │                     VPC (10.0.0.0/16)                     │  │
 │  │                                                            │  │
-│  │  ┌────────────────────┐  ┌────────────────────────────┐  │  │
-│  │  │  Public Subnet     │  │   Private Subnets (ECS)    │  │  │
-│  │  │  (EC2 monitoring)  │  │   (ECS Cluster, Tasks)     │  │  │
-│  │  └────────────────────┘  └────────────────────────────┘  │  │
+│  │  Public subnets — 10.0.5.0/24, 10.0.6.0/24                │  │
+│  │    ECS hosts: api EC2 (port 80) + admin EC2 (port 80)     │  │
+│  │    Monitoring EC2 (private IP pinned to 10.0.5.250)       │  │
+│  │    Plus cadvisor :8083 + promtail on each ECS host        │  │
 │  │                                                            │  │
-│  │  ┌──────────────────────────────────────────────────┐   │  │
-│  │  │  Isolated Subnets (RDS)                          │   │  │
-│  │  │  MariaDB Instance                                │   │  │
-│  │  └──────────────────────────────────────────────────┘   │  │
+│  │  Public subnets — 10.0.3.0/24, 10.0.4.0/24 (reserved/EC2  │  │
+│  │    module commented out)                                  │  │
 │  │                                                            │  │
-│  │  ┌──────────────────┐  ┌──────────────────────────────┐  │  │
-│  │  │   Internet GW    │  │   NAT Gateway (optional)     │  │  │
-│  │  └──────────────────┘  └──────────────────────────────┘  │  │
-│  └────────────────────────────────────────────────────────────┘  │
+│  │  Isolated subnets — 10.0.1.0/24, 10.0.2.0/24              │  │
+│  │    RDS MariaDB (no internet route)                        │  │
+│  │                                                            │  │
+│  │  IGW for public egress; no NAT (cost-free path)           │  │
+│  └───────────────────────────────────────────────────────────┘  │
 │                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │            ECS Cluster (gocyc-ecs-cluster)              │  │
-│  │  Tasks:                                                  │  │
-│  │  - Service API (Laravel)   - Port 8080 → 80            │  │
-│  │  - Service Admin (Laravel) - Port 8080 → 80            │  │
-│  └──────────────────────────────────────────────────────────┘  │
+│  ECS Cluster: gocyc-dev-ecs-cluster                              │
+│    • dev-service-api: container 8080 → host 80                   │
+│    • dev-service-admin: container 8080 → host 80                 │
+│      (admin owns the schema: migrations + seeders on boot)       │
 │                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │  ECR (Elastic Container Registry)                        │  │
-│  │  - gocyc-ecr-{env}-api                                  │  │
-│  │  - gocyc-ecr-{env}-admin                                │  │
-│  └──────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │  Monitoring Stack (EC2 instance)                         │  │
-│  │  - Prometheus (metrics collection)                       │  │
-│  │  - Grafana (visualization)                               │  │
-│  │  - Loki (log aggregation)                                │  │
-│  │  - cAdvisor (container metrics)                           │  │
-│  └──────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │  Secrets Management (AWS Systems Manager Parameter Store)│  │
-│  │  - Database credentials                                  │  │
-│  │  - Application keys (API & Admin)                        │  │
-│  └──────────────────────────────────────────────────────────┘  │
-│                                                                  │
+│  ECR: gocyc-ecr-dev-api, gocyc-ecr-dev-admin                     │
+│  SSM: /dev/rds/db_password, /dev/app/{api,admin}/app_key         │
+│  S3: gocyc-dev-automate (terraform state + monitoring assets)    │
 └─────────────────────────────────────────────────────────────────┘
-                            │
-                            ↓
-            ┌───────────────────────────────┐
-            │  S3 Backend (Terraform State) │
-            │  - terraform.tfstate          │
-            │  - Versioning enabled         │
-            │  - Access logs stored         │
-            └───────────────────────────────┘
 ```
 
-### Deployment Flow
+### Deployment flow
 
 ```
-1. Bootstrap Phase
-   └─ S3 bucket creation (tfstate storage)
-   └─ ECR repositories creation
-   └─ IAM roles and policies
+Phase 1 — Bootstrap (one-time, local)
+  └─ S3 state bucket
+  └─ ECR repos (api + admin)
 
-2. Main Infrastructure Phase
-   └─ Network setup (VPC, Subnets, Security Groups)
-   └─ RDS MariaDB instance
-   └─ ECS cluster and task definitions
-   └─ EC2 instance for monitoring
-   └─ IAM roles for ECS execution
-   └─ Secrets in Parameter Store
+Phase 2 — Main infrastructure (CI-driven, see §Deployment Process)
+  └─ Network (VPC, subnets, SGs, IGW)
+  └─ IAM (ECS instance role, ECS task execution role, monitoring instance role)
+  └─ Random passwords → SSM SecureStrings
+  └─ RDS (MariaDB 11.4, isolated subnets, SG-restricted to ECS SG)
+  └─ ECS (cluster, task defs with env + secrets, ASGs, services)
+  └─ Monitoring (provisioning assets to S3 → EC2 user_data syncs + runs compose)
 ```
 
 ---
 
 ## Infrastructure Components
 
-### 1. **AWS ECR (Elastic Container Registry)**
-- **Purpose**: Private container image registry
-- **Repositories**: 
-  - `gocyc-ecr-{env}-api`: API service images
-  - `gocyc-ecr-{env}-admin`: Admin service images
-- **Configuration**:
-  - Image scanning on push enabled
-  - Mutable tags
-  - Environment tags
+### 1. AWS ECR (Elastic Container Registry)
+- Private registry for the two custom images.
+- Repos: `gocyc-ecr-dev-api`, `gocyc-ecr-dev-admin`.
+- Image scanning on push enabled, mutable tags (both `:latest` and `:<git-sha>` pushed by CI).
 
-### 2. **AWS ECS (Elastic Container Service)**
-- **Cluster**: `gocyc-{env}-ecs-cluster`
-- **Task Definitions**:
-  - **API Task** (`{env}-service-api`):
-    - Memory: 1024 MB | CPU: 128 units
-    - Port mapping: Container 8080 → Host 80
-    - Network mode: Bridge
-  - **Admin Task** (`{env}-service-admin`):
-    - Memory: 256 MB | CPU: 128 units
-    - Port mapping: Container 8080 → Host 80
-    - Network mode: Bridge
-- **Placement**: Constrained to AZs eu-west-3a, eu-west-3b
+### 2. AWS ECS (Elastic Container Service)
+- **Cluster:** `gocyc-dev-ecs-cluster`.
+- **Launch type:** EC2 (one ASG per service, `desired/min/max = 1`, t3.small).
+- **Network mode:** bridge.
+- **Task definitions:**
 
-### 3. **AWS RDS (Relational Database Service)**
-- **Engine**: MariaDB 11.4
-- **Instance Class**: db.t3.micro
-- **Storage**: 10 GB (gp2)
-- **Security**:
-  - Not publicly accessible
-  - Storage encrypted (AWS KMS)
-  - Private subnet placement
-  - Security group restrictions
-- **Credentials**: Managed via AWS Systems Manager Parameter Store
+  | Service | Memory | CPU | Container Port | Host Port | DB_OWNER | RUN_SEEDERS |
+  |---|---|---|---|---|---|---|
+  | api   | 1024 MB | 128 units | 8080 | 80 | false | (unset) |
+  | admin | 256 MB  | 128 units | 8080 | 80 | true  | true |
 
-### 4. **AWS VPC & Networking**
-- **VPC CIDR**: 10.0.0.0/16 (configurable)
-- **Subnets**:
-  - **Public**: EC2 monitoring instance (2 AZs)
-  - **Private**: ECS container tasks (2 AZs)
-  - **Isolated**: RDS database (2 AZs)
-- **Internet Gateway**: For public internet access
-- **NAT Gateway**: For private subnet outbound traffic (optional)
+- **Deployment config:** `deployment_minimum_healthy_percent = 0`, `deployment_maximum_percent = 100`, `availability_zone_rebalancing = "DISABLED"`. Stops old task before starting new — required because static `hostPort: 80` prevents two revisions co-existing on the same host.
+- **Placement:** `attribute:ecs.availability-zone in [eu-west-3a, eu-west-3b]`.
+- **Logs:** container `stdout`/`stderr` via Docker `json-file` driver on the EC2 host, picked up by Promtail and shipped to Loki. **CloudWatch is intentionally not used** (cost trade-off).
 
-### 5. **Security Groups**
-- **ECS Security Group**: Allows traffic to container ports
-- **RDS Security Group**: Allows MySQL/MariaDB from ECS security group
-- **Monitoring Security Group**: 
-  - Port 80 (Grafana)
-  - Port 9090 (Prometheus)
-  - Port 3100 (Loki - internal)
+### 3. AWS RDS (Relational Database Service)
+- Engine: MariaDB **11.4** (pinned; AWS rejects unpinned major versions).
+- Instance class: `db.t3.micro`, allocated storage 10 GB.
+- `publicly_accessible = false`, `storage_encrypted = true`.
+- Subnet group: the isolated RDS subnets (no route to IGW).
+- Credentials: username from tfvar `db_username` (default `hq`); password generated by `random_password` at apply time and stored as SSM SecureString.
 
-### 6. **Monitoring Stack**
-- **EC2 Instance** running Docker containers:
-  - **Prometheus**: Metrics scraping and storage
-  - **Grafana**: Metrics visualization and dashboarding
-  - **Loki**: Log aggregation
-  - **cAdvisor**: Container metrics exporter
-- **Configuration**: Via Terraform templates (docker-compose.yml.tftpl)
+### 4. VPC & Networking
+- VPC CIDR: 10.0.0.0/16, single VPC, two AZs.
+- Subnet plan (per `terraform/modules/network/variables.tf`):
 
-### 7. **IAM & Security**
-- **Terraform State Access**: 
-  - Role: `terraform-execution-role`
-  - Permissions: S3 bucket access, DynamoDB locking
-- **ECS Task Execution Role**: 
-  - CloudWatch Logs write access
-  - ECR pull permissions
-  - Parameter Store read access (secrets)
-- **ECS Task Role**: 
-  - Application-level permissions
+  | Tier | Purpose | CIDR | Public IP on launch | Route to IGW |
+  |---|---|---|---|---|
+  | RDS isolated | RDS only | 10.0.1.0/24, 10.0.2.0/24 | no | no |
+  | EC2 public (reserved) | unused — EC2 module is commented out | 10.0.3.0/24, 10.0.4.0/24 | yes | yes |
+  | ECS public | ECS hosts + monitoring EC2 | 10.0.5.0/24, 10.0.6.0/24 | yes | yes |
 
-### 8. **Secrets Management (AWS Systems Manager)**
-- **Database Password**: `/{env}/rds/db_password`
-- **API App Key**: `/{env}/app/api/app_key` (base64-encoded)
-- **Admin App Key**: `/{env}/app/admin/app_key` (base64-encoded)
-- **Security**: All secrets encrypted at rest
+- Internet Gateway only. **No NAT Gateway** (cost-free; ECS hosts have public IPs and reach the internet directly).
 
-### 9. **S3 Backend**
-- **Purpose**: Remote Terraform state storage
-- **Features**:
-  - Versioning enabled for state rollback
-  - Private ACL (no public access)
-  - Encryption enabled
-  - Object ownership controls
-- **Bucket Name**: `{env}-tfstate-storage`
+### 5. Security Groups
+- **ECS SG (`dev-ecs-sg`)**
+  - Ingress: `:80` from `0.0.0.0/0` (Cloudflare-proxied app traffic).
+  - Ingress: `:8083` from monitoring SG (cAdvisor scrape).
+  - Egress: all.
+- **RDS SG (`dev-rds-sg`)**
+  - Ingress: `:3306` from ECS SG only (no `0.0.0.0/0`).
+  - Egress: all.
+- **Monitoring SG (`dev-monitoring-sg`)**
+  - Ingress: `:80` from `0.0.0.0/0` (Grafana, Cloudflare-proxied).
+  - Ingress: `:9090` from `0.0.0.0/0` (Prometheus UI; future hardening: restrict).
+  - Ingress: `:3100` from ECS SG only (Loki ingest from Promtail).
+  - Egress: all.
+
+### 6. Monitoring Stack
+- **Monitoring EC2** (t3.small, ECS-optimized AL2 AMI, pinned private IP `10.0.5.250`, 30 GB encrypted gp3).
+  - Provisioning: at boot the EC2 IAM role lets it `aws s3 sync` `s3://gocyc-dev-automate/monitoring/` to `/opt/monitoring/`, then `docker compose up -d`.
+  - Compose services on the monitoring host:
+    - **Prometheus** (`prom/prometheus:v3.11.3`) — scrapes cAdvisor on each ECS host every 15s. Targets baked into `prometheus.yml` from `data.aws_instances` at apply time.
+    - **Grafana** (`grafana/grafana:13.0.1`) — port 80 on the host. Datasources auto-provisioned: Prometheus + Loki. Iban's `cadvisor.json` dashboard provisioned automatically.
+    - **Loki** (`grafana/loki:3.2.0`) — port 3100 (only reachable from ECS SG). Local filesystem storage, 7-day retention.
+- **cAdvisor + Promtail on each ECS host** (started via the ASG launch template's `user_data`, not as ECS tasks):
+  - cAdvisor on `:8083` (scraped by Prometheus).
+  - Promtail tails `/var/lib/docker/containers/*/*-json.log` and pushes to `http://10.0.5.250:3100`.
+
+### 7. IAM
+- **`terraform-execution-role`** — has `s3:GetObject/PutObject/DeleteObject` on the tf state bucket and DynamoDB locking actions. Note: the role's trust policy currently uses `ecs-tasks.amazonaws.com` as principal (legacy misnomer; cleanup pending).
+- **ECS instance role + profile** (`dev-ecs-instance-role`) — attached to each ECS host's launch template. Managed policies: `AmazonEC2ContainerServiceforEC2Role`, `AmazonEC2ContainerRegistryReadOnly`, `CloudWatchAgentServerPolicy` (legacy attachment), `AmazonSSMManagedInstanceCore` (for SSM Session Manager).
+- **ECS task execution role** (`dev-ecs-task-execution-role`) — attached to both task definitions. Managed `AmazonECSTaskExecutionRolePolicy` + a tight inline policy granting `ssm:GetParameters` on just the DB password and APP_KEY parameter ARNs, plus `kms:Decrypt`.
+- **Monitoring instance role** (`dev-monitoring-role`) — `s3:GetObject` + `s3:ListBucket` scoped to the `monitoring/` prefix of the state bucket, plus `AmazonSSMManagedInstanceCore`.
+
+(No separate "ECS task role" — application code doesn't call AWS APIs directly.)
+
+### 8. Secrets (SSM Parameter Store SecureString)
+- `/dev/rds/db_password` — 32-char random password, injected into RDS at create time and into ECS containers via the task def `secrets` block.
+- `/dev/app/api/app_key` — `base64:<32 random bytes>`, Laravel APP_KEY for the api service.
+- `/dev/app/admin/app_key` — same for admin.
+
+### 9. S3 Backend & Monitoring Assets
+- Bucket: `gocyc-dev-automate` (created in the bootstrap phase).
+- Holds:
+  - `terraform.tfstate` (with versioning enabled).
+  - `monitoring/grafana/datasources.yml`, `monitoring/grafana/dashboards.yml`, `monitoring/grafana/dashboards/cadvisor.json`.
+  - `monitoring/prometheus/prometheus.yml` (templated each apply with current api/admin private IPs).
+  - `monitoring/loki/loki-config.yml`.
+  - `monitoring/docker-compose.yml` (templated with the Grafana admin password).
 
 ---
 
@@ -213,742 +189,360 @@
 
 ```
 projet_final-devsecops/
-├── README.md                          # Project overview
-├── TECHNICAL.md                       # This file
-├── deploy_bootstrap.sh                # Bootstrap deployment script
-├── deploy_infra.sh                    # Main infrastructure deployment script
+├── README.md
+├── TECHNICAL.md                         # This file
+├── deploy_bootstrap.sh                  # Local one-shot bootstrap script
+├── deploy_infra.sh                      # Local apply script (alternative to CI)
 │
-├── bootstrap/                         # Phase 1: Infrastructure setup
-│   ├── main.tf                        # Main configuration (state, secrets, modules)
-│   ├── variables.tf                   # Input variables
-│   ├── outputs.tf                     # Output values
-│   ├── terraform.tfstate              # Local state (after first run)
-│   ├── .terraform.lock.hcl            # Dependency lock file
-│   │
-│   ├── env/                           # Environment-specific configurations
-│   │   ├── dev/
-│   │   │   └── terraform.tfvars       # Dev variables (s3_bucket_name, environment)
-│   │   └── prd/
-│   │       └── terraform.tfvars       # Production variables
-│   │
+├── bootstrap/                           # Phase 1: state backend + ECR
+│   ├── main.tf
+│   ├── variables.tf
+│   ├── outputs.tf
+│   ├── env/{dev,prd}/terraform.tfvars
+│   └── modules/{S3,ECR}/
+│
+├── terraform/                           # Phase 2: main infrastructure
+│   ├── main.tf
+│   ├── variables.tf
+│   ├── outputs.tf
+│   ├── env/{dev,prd}/{backend.tfbackend,terraform.tfvars}
 │   └── modules/
-│       ├── S3/                        # S3 bucket for Terraform state
-│       │   ├── main.tf
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
-│       └── ECR/                       # ECR repositories
-│           ├── main.tf
-│           ├── variables.tf
-│           └── outputs.tf
-│
-├── terraform/                         # Phase 2: Main infrastructure
-│   ├── main.tf                        # Main configuration (remote state, modules, secrets)
-│   ├── variables.tf                   # Input variables
-│   ├── outputs.tf                     # Output values
-│   ├── .terraform.lock.hcl            # Dependency lock file
-│   │
-│   ├── env/                           # Environment-specific configurations
-│   │   ├── dev/
-│   │   │   ├── backend.tfbackend      # S3 backend config
-│   │   │   └── terraform.tfvars       # Dev variables
-│   │   └── prd/
-│   │       ├── backend.tfbackend      # S3 backend config
-│   │       └── terraform.tfvars       # Production variables
-│   │
-│   └── modules/                       # Reusable infrastructure modules
 │       ├── network/
-│       │   ├── main.tf                # VPC, subnets, IGW, NAT
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
 │       ├── IAM/
-│       │   ├── main.tf                # IAM roles, policies, profiles
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
-│       ├── EC2/
-│       │   ├── main.tf                # EC2 instances (monitoring)
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
+│       ├── EC2/                         # Unused — kept for reference, commented out in main.tf
 │       ├── ECS/
-│       │   ├── main.tf                # ECS cluster, task definitions, services
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
 │       ├── RDS/
-│       │   ├── main.tf                # MariaDB instance
-│       │   ├── variables.tf
-│       │   └── outputs.tf
-│       │
 │       └── monitoring/
-│           ├── main.tf                # Security group, provisioning
-│           ├── variables.tf
-│           ├── outputs.tf
-│           │
-│           └── files/                 # Configuration templates
+│           └── files/
 │               ├── docker-compose.yml.tftpl
-│               ├── prometheus/
-│               │   └── prometheus.yml.tftpl
 │               ├── grafana/
-│               │   ├── dashboards.yml
 │               │   ├── datasources.yml
-│               │   └── dashboards/
-│               │       └── cadvisor.json
-│               └── loki/
-│                   └── loki-config.yml
+│               │   ├── dashboards.yml
+│               │   └── dashboards/cadvisor.json
+│               ├── prometheus/prometheus.yml.tftpl
+│               └── loki/loki-config.yml
+│
+└── .github/workflows/
+    ├── infra-deploy.yaml                # Currently a stub
+    └── infra-drift-detection.yml        # Drift detection (planned, on a feature branch)
 ```
 
 ---
 
 ## Modules
 
-### Bootstrap Modules
+### Bootstrap modules
 
-#### **S3 Module** (`bootstrap/modules/S3/`)
-Creates the S3 bucket for Terraform remote state backend.
+**S3** (`bootstrap/modules/S3/`)
+Creates the state bucket with versioning, private ACL, and public access blocks.
 
-**Resources**:
-- `aws_s3_bucket`: Main bucket
-- `aws_s3_bucket_versioning`: Enable version history
-- `aws_s3_bucket_acl`: Private ACL
-- `aws_s3_bucket_ownership_controls`: ACL ownership
-- `aws_s3_bucket_public_access_block`: Block all public access
+**ECR** (`bootstrap/modules/ECR/`)
+Creates one ECR repo per call (`api`, `admin`) with image-scan-on-push.
 
-**Variables**:
-- `s3_bucket_name`: Bucket name
-- `environment`: Environment tag
+### Main infrastructure modules
 
-#### **ECR Module** (`bootstrap/modules/ECR/`)
-Creates container image registries in ECR.
+**Network** (`terraform/modules/network/`)
+VPC, three subnet tiers (isolated for RDS, public for ECS+monitoring), IGW, public route table, isolated route table (no IGW route), security groups for ECS / RDS / EC2 (EC2 SG kept for the reserved subnets, unused today).
 
-**Resources**:
-- `aws_ecr_repository`: ECR repository with image scanning
+**IAM** (`terraform/modules/IAM/`)
+- `terraform-execution-role` (state bucket + DynamoDB locking).
+- `ecs-instance-role` + `instance-profile` (used by ECS hosts).
+- `ecs-task-execution-role` (used by ECS to pull images and fetch SSM secrets).
 
-**Variables**:
-- `repository_name`: Repository name (e.g., `gocyc-ecr-dev-api`)
-- `environment`: Environment tag
+**EC2** (`terraform/modules/EC2/`)
+**Not used by the current stack** — the module call is commented out in `terraform/main.tf`. The actual EC2 instance for monitoring lives in the `monitoring` module.
 
----
+**ECS** (`terraform/modules/ECS/`)
+ECS cluster, task definitions (api + admin) with environment + secrets, launch templates with cAdvisor + Promtail `docker run` baked into user_data, ASGs (one per service, fixed size 1), capacity providers, ECS services (one per service, with the strict `deployment_minimum_healthy_percent = 0 / maximum_percent = 100` config).
 
-### Main Infrastructure Modules
+**RDS** (`terraform/modules/RDS/`)
+MariaDB 11.4, db.t3.micro, encrypted, isolated subnets, SG accepts only ECS SG on 3306.
 
-#### **Network Module** (`terraform/modules/network/`)
-Sets up VPC, subnets, and routing infrastructure.
-
-**Resources**:
-- VPC with DNS support
-- Public subnets (for EC2 monitoring)
-- Private subnets (for ECS)
-- Isolated subnets (for RDS)
-- Internet Gateway
-- Route tables and routes
-
-**Networking Layers**:
-```
-Public Layer (EC2 monitoring)
-    ↓ NAT Gateway
-Private Layer (ECS tasks)
-    ↓ Private routing
-Isolated Layer (RDS database)
-```
-
-#### **IAM Module** (`terraform/modules/IAM/`)
-Manages identity and access control.
-
-**Roles Created**:
-1. **Terraform Execution Role**: S3 and DynamoDB access
-2. **ECS Instance Role**: EC2 instance permissions
-3. **ECS Task Execution Role**: CloudWatch, ECR, Parameter Store access
-4. **ECS Task Role**: Application-level permissions
-
-**Policies**:
-- S3 state bucket access
-- ECR pull permissions
-- CloudWatch Logs write
-- Parameter Store read (for secrets)
-- DynamoDB locking (Terraform)
-
-#### **EC2 Module** (`terraform/modules/EC2/`)
-Provisions EC2 instances for monitoring.
-
-**Resources**:
-- EC2 instance in public subnet
-- Instance profile with IAM role
-- User data script for monitoring stack setup
-- Security group with HTTP/HTTPS access
-
-#### **ECS Module** (`terraform/modules/ECS/`)
-Sets up container orchestration with ECS.
-
-**Resources**:
-- ECS cluster
-- Task definitions (API and Admin)
-- Container definitions with:
-  - ECR image references
-  - Port mappings (8080 → 80)
-  - Environment variables
-  - Secrets from Parameter Store
-  - Volume definitions
-
-**Task Specifications**:
-
-| Component | API | Admin |
-|-----------|-----|-------|
-| Memory | 1024 MB | 256 MB |
-| CPU | 128 units | 128 units |
-| Container Port | 8080 | 8080 |
-| Host Port | 80 | 80 |
-| DB_OWNER | false | true |
-| RUN_SEEDERS | false | true |
-
-#### **RDS Module** (`terraform/modules/RDS/`)
-Provisions managed relational database.
-
-**Resources**:
-- MariaDB RDS instance
-- DB subnet group
-- Database with initial schema
-
-**Security**:
-- Storage encryption enabled
-- Private subnet placement
-- Security group restrictions
-- Strong password (32 chars, generated by Terraform)
-
-#### **Monitoring Module** (`terraform/modules/monitoring/`)
-Sets up observability stack.
-
-**Resources**:
-- Security group with Prometheus/Grafana/Loki ports
-- EC2 instance configuration
-- Docker Compose template upload to S3
-
-**Stack Components**:
-- **Prometheus**: Scrapes metrics from cAdvisor on ECS instances
-- **Grafana**: Dashboards and visualization
-- **Loki**: Log aggregation from ECS instances
-- **cAdvisor**: Container metrics exporter
+**Monitoring** (`terraform/modules/monitoring/`)
+Security group, monitoring EC2 with pinned private IP and IAM instance profile, S3 uploads for all provisioning assets, IAM policy granting the EC2 read on those S3 keys, cross-SG ingress rule on monitoring SG for `:3100` from ECS SG. `user_data_replace_on_change = true` so any change to the boot script forces a fresh instance (cloud-init only runs user_data on first boot).
 
 ---
 
 ## Deployment Process
 
-### Bootstrap Deployment (`./deploy_bootstrap.sh`)
+There are two ways to apply changes:
+
+### A) From the HQ app repo via GitHub Actions (production path)
+
+This is the actual deploy chain used day-to-day. The HQ repo (`SquidRings1/HQ`) has two workflows:
+
+- **`deploy.yml`** — builds + pushes the api and admin images to ECR (both `:latest` and `:<git-sha>` tags), then forces an ECS rollout via `aws ecs update-service --force-new-deployment`. Triggered by a `v*.*.*` git tag or manual dispatch.
+- **`apply.yml`** — `workflow_dispatch` only. Checks out **this** infra repo using a fine-grained PAT (`INFRA_REPO_TOKEN`), runs `terraform init` + `terraform apply -auto-approve` for the chosen environment. Acts as the manual approval gate for infra changes.
+
+Required HQ secrets/variables:
+- Secret `AWS_SECRET_KEY` — IAM user secret access key.
+- Secret `INFRA_REPO_TOKEN` — PAT with `Contents: read` on this repo.
+- Variables `AWS_ACCESS_KEY`, `AWS_REGION`, `ECR_REPO_API`, `ECR_REPO_ADMIN`.
+
+### B) Local one-shot scripts (debug / fallback)
 
 ```bash
-#!/bin/bash
-set -e
+# Phase 1 (run once per environment, locally)
+./deploy_bootstrap.sh
 
-cd bootstrap
-terraform fmt              # Format code
-terraform init             # Initialize Terraform
-terraform apply \
-  -var-file=env/dev/terraform.tfvars \
-  -auto-approve           # Deploy without approval prompt
+# Phase 2 (anytime — same effect as Apply infra workflow)
+./deploy_infra.sh
 ```
 
-**Purpose**: Creates foundational AWS resources
-**Duration**: ~3-5 minutes
-**Outputs**: ECR repositories, S3 backend bucket
-
-### Main Infrastructure Deployment (`./deploy_infra.sh`)
-
-```bash
-#!/bin/bash
-set -e
-
-cd terraform
-terraform fmt              # Format code
-terraform init \
-  -backend-config=env/dev/backend.tfbackend  # Configure S3 backend
-terraform apply \
-  -var-file=env/dev/terraform.tfvars \
-  -auto-approve           # Deploy without approval prompt
-```
-
-**Purpose**: Deploys full infrastructure (VPC, ECS, RDS, monitoring)
-**Duration**: ~15-20 minutes
-**Outputs**: ECS cluster, RDS endpoint, monitoring instance IPs
+These scripts assume your local AWS CLI is configured with credentials that have the required permissions.
 
 ---
 
 ## Environment Configuration
 
-### File: `bootstrap/env/dev/terraform.tfvars`
+### `bootstrap/env/dev/terraform.tfvars`
 ```hcl
 environment    = "dev"
-s3_bucket_name = "gocyc-tfstate-dev-<random>"
+s3_bucket_name = "gocyc-dev-automate"
 ```
 
-### File: `terraform/env/dev/terraform.tfvars`
-Contains all infrastructure variables:
-- VPC CIDR blocks
-- Subnet CIDRs
-- Availability zones
-- Database identifiers and names
-- ECR registry URLs
-- Instance types
-
-### File: `terraform/env/dev/backend.tfbackend`
-Configures remote state backend:
+### `terraform/env/dev/terraform.tfvars`
 ```hcl
-bucket         = "gocyc-tfstate-dev-<random>"
-key            = "terraform.tfstate"
-region         = "eu-west-3"
-encrypt        = true
-dynamodb_table = "terraform-locks"
+s3_aws_region          = "eu-west-3"
+s3_bucket_name         = "gocyc-dev-automate"
+environment            = "dev"
+db_identifier          = "gocyc-dev-postgres"
+db_name                = "gocycdevpostgresrds"
+ecr_registry_url_api   = "873325492354.dkr.ecr.eu-west-3.amazonaws.com/gocyc-ecr-dev-api"
+ecr_registry_url_admin = "873325492354.dkr.ecr.eu-west-3.amazonaws.com/gocyc-ecr-dev-admin"
 ```
+
+(`db_username` defaults to `hq` in `terraform/variables.tf`; not set in tfvars. VPC and subnet CIDRs are defaults in the network module's `variables.tf`.)
+
+### `terraform/env/dev/backend.tfbackend`
+```hcl
+bucket  = "gocyc-dev-automate"
+key     = "terraform.tfstate"
+region  = "eu-west-3"
+encrypt = true
+```
+
+(DynamoDB locking is not currently configured — would be a future hardening.)
 
 ---
 
 ## Security Considerations
 
-### 1. **Secrets Management**
-✓ Database passwords generated with 32 characters (no special chars for compatibility)
-✓ All secrets stored in AWS Systems Manager Parameter Store
-✓ Encrypted with AWS KMS (default encryption)
-✓ Accessed only by ECS tasks with proper IAM roles
-✓ Application keys base64-encoded per service
+### Network
+- ✓ RDS in isolated subnets, no route to IGW, SG restricted to ECS SG on port 3306.
+- ✓ Origin EC2s never expose 3306, 8080, 9090, or 3100 to the public internet.
+- ✗ ECS hosts have public IPs (acceptable here because Cloudflare is in front; future hardening: move to private subnets behind an ALB).
+- ✗ Prometheus UI on `:9090` is reachable on the monitoring host's public IP from `0.0.0.0/0` (future hardening: restrict to Cloudflare IP ranges or behind an auth proxy).
 
-### 2. **Network Security**
-✓ RDS in isolated subnets (no direct internet access)
-✓ ECS tasks in private subnets with NAT gateway for outbound
-✓ Public subnets only for monitoring/bastion (optional)
-✓ Security groups implement least privilege
-✓ No default SSH access; use AWS Systems Manager Session Manager
+### Secrets
+- ✓ DB password and Laravel APP_KEYs generated at apply time, never in git.
+- ✓ Stored as SSM SecureString, fetched by ECS at task start via the `secrets` block.
+- ✓ Task execution role can read only the specific parameter ARNs needed.
 
-### 3. **IAM Security**
-✓ Principle of least privilege implemented
-✓ Separate roles for different components
-✓ No root AWS account credentials used
-✓ MFA recommended for human access
-✓ Service roles restrict API actions
+### Data
+- ✓ RDS storage encrypted (default AWS KMS key).
+- ✓ EBS volumes encrypted (EC2 launch templates + monitoring instance).
+- ✓ S3 state bucket has versioning enabled.
 
-### 4. **Data Security**
-✓ RDS storage encryption enabled (AWS KMS)
-✓ S3 state bucket versioning for audit trail
-✓ Terraform state contains sensitive data - access control critical
-✓ Application data encrypted in transit (TLS/SSL)
+### Edge
+- ✓ Cloudflare Flexible SSL — TLS terminated at the edge.
+- ✗ CF-to-origin leg is plain HTTP (acceptable for a school project; future hardening: switch to Full (strict) with a Cloudflare Origin Certificate).
 
-### 5. **Compliance & Auditing**
-✓ CloudTrail logging recommended for AWS API calls
-✓ CloudWatch Logs for application and system logs
-✓ Terraform state changes tracked via S3 versioning
-✓ Regular backup strategy for RDS
+### Operational
+- ✓ EC2 access via SSM Session Manager (no SSH keys, no port 22 opened).
+- ✓ ECS task execution role uses least-privilege SSM access (specific ARNs, not `*`).
+- ✗ MFA on the deployment IAM user — recommended but not enforced.
+- ✗ CloudTrail / centralized audit logging — not configured.
 
 ---
 
 ## Networking
 
-### VPC Architecture
+### VPC layout
 
-| Layer | Purpose | CIDR | Subnets | Route |
-|-------|---------|------|---------|-------|
-| Public | EC2 monitoring | 10.0.1.0/24, 10.0.2.0/24 | 2 AZs | IGW → 0.0.0.0/0 |
-| Private | ECS tasks | 10.0.3.0/24, 10.0.4.0/24 | 2 AZs | NAT → 0.0.0.0/0 |
-| Isolated | RDS database | 10.0.5.0/24, 10.0.6.0/24 | 2 AZs | None (local only) |
+| Tier | Purpose | CIDR | Public IP | Route table |
+|---|---|---|---|---|
+| Isolated | RDS only | 10.0.1.0/24, 10.0.2.0/24 | no | local only |
+| Public (reserved) | EC2 module — unused | 10.0.3.0/24, 10.0.4.0/24 | yes | IGW |
+| Public (ECS) | ECS hosts + monitoring EC2 | 10.0.5.0/24, 10.0.6.0/24 | yes | IGW |
 
-### Security Group Rules
+### Security group rules
 
-**ECS Security Group**:
+**ECS SG** (`dev-ecs-sg`)
 ```
 Ingress:
-  - TCP 80 from 0.0.0.0/0 (HTTP)
-  - TCP 443 from 0.0.0.0/0 (HTTPS)
-  - TCP 3100 from monitoring SG (Loki)
+  tcp 80    from 0.0.0.0/0          (Cloudflare-proxied app traffic)
+  tcp 8083  from monitoring SG      (cAdvisor scrape from Prometheus)
 
-Egress:
-  - All traffic allowed
+Egress: all
 ```
 
-**RDS Security Group**:
+**RDS SG** (`dev-rds-sg`)
 ```
 Ingress:
-  - TCP 3306 from ECS SG (MariaDB)
+  tcp 3306  from ECS SG             (MariaDB)
 
-Egress:
-  - All traffic allowed (for maintenance)
+Egress: all
 ```
 
-**Monitoring Security Group**:
+**Monitoring SG** (`dev-monitoring-sg`)
 ```
 Ingress:
-  - TCP 80 from 0.0.0.0/0 (Grafana HTTP)
-  - TCP 9090 from 0.0.0.0/0 (Prometheus)
-  - TCP 3100 from 0.0.0.0/0 (Loki)
+  tcp 80    from 0.0.0.0/0          (Grafana, Cloudflare-proxied)
+  tcp 9090  from 0.0.0.0/0          (Prometheus UI — see hardening note)
+  tcp 3100  from ECS SG             (Loki ingest from Promtail)
 
-Egress:
-  - TCP 9338 to ECS SG (cAdvisor metrics)
-  - All traffic allowed
+Egress: all
 ```
+
+(The unused EC2 module's SG also exists with stale ingress on `:8080` / `:8081`. Safe because the EC2 module isn't instantiated, so nothing uses that SG.)
 
 ---
 
 ## Monitoring & Logging
 
-### Metrics Collection
-- **cAdvisor** runs on each ECS instance
-- **Prometheus** scrapes metrics every 15-30 seconds
-- **Grafana** provides visualization dashboard
-- **Cadvisor.json** dashboard pre-configured
+### Metrics
+- **cAdvisor** runs as a `docker run` on each ECS host (started by the ASG launch template's user_data), exposing `:8083` for Prometheus to scrape.
+- **Prometheus** on the monitoring host scrapes both cadvisors every 15s. Static targets are baked into `prometheus.yml` from `data.aws_instances` at apply time, so a replacement ECS instance requires a re-apply to refresh the targets.
 
-### Log Aggregation
-- **Promtail** agents on ECS instances forward logs to **Loki**
-- **Loki** centralized log storage
-- **Grafana** explores logs via LogQL queries
-- CloudWatch Logs streams from ECS task containers
+### Logs
+- **Promtail** runs alongside cAdvisor on each ECS host. It tails `/var/lib/docker/containers/*/*-json.log` and pushes via private VPC to Loki at `http://10.0.5.250:3100/loki/api/v1/push` (monitoring host's pinned private IP).
+- **Loki** stores logs locally on the monitoring host's EBS, 7-day retention.
 
-### Available Metrics
-- CPU usage per container
-- Memory usage per container
-- Network I/O statistics
-- Disk usage
-- Application logs with labels (container, pod, namespace)
+### Visualization
+- **Grafana** on the monitoring host, port 80 (so Cloudflare can proxy it on standard ports). Two datasources auto-provisioned: Prometheus + Loki. Iban's cAdvisor dashboard pre-loaded from `files/grafana/dashboards/cadvisor.json`.
+- Access: `https://monitoring.exegide.com` (proxied) with username `admin` and the password from the `grafana_admin_password` module input (default `admin`, prompts to change on first login).
 
-### Grafana Access
-- **URL**: `http://<monitoring-instance-ip>`
-- **Default Datasource**: Prometheus (localhost:9090)
-- **Logs Source**: Loki
-- **Dashboards**: Pre-configured with container metrics
+### Provisioning
+All Grafana / Prometheus / Loki configs live under `terraform/modules/monitoring/files/`. Terraform uploads each file to `s3://<state-bucket>/monitoring/` (small ones via `aws_s3_object.content` + `templatefile()`, larger ones like `cadvisor.json` as raw `source` uploads). The monitoring EC2's user_data does `aws s3 sync` at boot to populate `/opt/monitoring/`. To change a dashboard or scrape config: edit the file in this repo → run Apply infra → next monitoring boot picks up the change.
 
 ---
 
 ## Prerequisites
 
-### Local Machine
-- **Terraform**: v1.0 or higher
-- **AWS CLI**: v2.x
-- **Git**: For version control
-- **Bash**: Shell interpreter
-- **jq**: JSON query tool (optional, for parsing outputs)
+### Local machine (only for the local-script path)
+- Terraform 1.5+
+- AWS CLI v2
+- `gh` CLI (optional, for opening PRs)
 
-### AWS Account
-- Valid AWS account with sufficient permissions
-- AWS credentials configured locally:
-  ```bash
-  aws configure
-  # Or set environment variables:
-  export AWS_ACCESS_KEY_ID=<your-key>
-  export AWS_SECRET_ACCESS_KEY=<your-secret>
-  export AWS_DEFAULT_REGION=eu-west-3
-  ```
+### AWS account
+- IAM user / role with the permissions listed below.
+- Credentials configured via `aws configure` or env vars.
 
-### Permissions Required
-- EC2 (instances, security groups)
-- VPC (subnets, route tables, internet gateway, NAT)
-- RDS (database instances, parameter groups)
-- ECS (clusters, task definitions, services)
-- IAM (roles, policies, instance profiles)
-- S3 (bucket creation, versioning)
-- ECR (repositories)
-- KMS (encryption keys)
-- Systems Manager (Parameter Store)
-- CloudWatch (logs, optional)
+### Permissions required
+EC2, VPC, RDS, ECS, IAM (roles + policies + instance profiles), S3, ECR, KMS, SSM Parameter Store.
 
 ---
 
 ## Deployment Guide
 
-### Step 1: Configure Environment Variables
+### One-time (per environment)
 
-```bash
-cd projet_final-devsecops
+1. Edit `bootstrap/env/<env>/terraform.tfvars` and `terraform/env/<env>/terraform.tfvars` to match your account.
+2. Run bootstrap locally:
+   ```bash
+   ./deploy_bootstrap.sh
+   ```
+3. In the HQ repo, add the required secrets / variables (see §Deployment Process A).
+4. Trigger the **Apply infra** workflow from HQ → main infrastructure is provisioned.
 
-# Edit bootstrap variables
-vim bootstrap/env/dev/terraform.tfvars
-# Set: environment = "dev"
-#      s3_bucket_name = "gocyc-tfstate-dev-$(date +%s)"
+### Subsequent app updates
 
-# Edit main infrastructure variables
-vim terraform/env/dev/terraform.tfvars
-# Set database identifiers, instance types, etc.
-```
+- Push a `v*.*.*` tag (or run **Deploy Docker images to ECR** manually) → ECR has new image → ECS rolls out automatically.
 
-### Step 2: Initialize AWS CLI
+### Subsequent infra changes
 
-```bash
-aws configure
-# Enter: AWS Access Key ID
-#        AWS Secret Access Key
-#        Default region: eu-west-3
-#        Default output format: json
-```
+- Edit terraform in this repo → open a PR → after merge, trigger **Apply infra** from HQ.
 
-### Step 3: Deploy Bootstrap Infrastructure
+### Monitoring DNS
 
-```bash
-chmod +x deploy_bootstrap.sh
-./deploy_bootstrap.sh
-```
-
-**Expected Outputs**:
-- ECR repositories created
-- S3 bucket for Terraform state created
-- IAM roles initialized
-
-**Verify**:
-```bash
-aws ecr describe-repositories --region eu-west-3
-aws s3 ls | grep gocyc-tfstate
-```
-
-### Step 4: Update Backend Configuration
-
-Update `terraform/env/dev/backend.tfbackend` with:
-```hcl
-bucket = "gocyc-tfstate-dev-<generated-timestamp>"
-```
-
-### Step 5: Deploy Main Infrastructure
-
-```bash
-chmod +x deploy_infra.sh
-./deploy_infra.sh
-```
-
-**Expected Outputs**:
-- VPC and subnets created
-- ECS cluster deployed
-- RDS database initialized
-- Monitoring EC2 instance running
-
-**Verify**:
-```bash
-# Check ECS cluster
-aws ecs list-clusters --region eu-west-3
-
-# Check RDS instance
-aws rds describe-db-instances --region eu-west-3
-
-# Check EC2 instance
-aws ec2 describe-instances --region eu-west-3
-```
-
-### Step 6: Configure Applications
-
-1. **Push images to ECR**:
-```bash
-aws ecr get-login-password --region eu-west-3 | \
-  docker login --username AWS --password-stdin <account-id>.dkr.ecr.eu-west-3.amazonaws.com
-
-docker build -t gocyc-api:latest .
-docker tag gocyc-api:latest <account-id>.dkr.ecr.eu-west-3.amazonaws.com/gocyc-ecr-dev-api:latest
-docker push <account-id>.dkr.ecr.eu-west-3.amazonaws.com/gocyc-ecr-dev-api:latest
-```
-
-2. **Create ECS services**:
-```bash
-# Create services to run task definitions (manual or via Terraform)
-aws ecs create-service \
-  --cluster gocyc-dev-ecs-cluster \
-  --service-name api-service \
-  --task-definition dev-service-api:1 \
-  --desired-count 1 \
-  --region eu-west-3
-```
-
-3. **Access Grafana**:
-- Get monitoring instance IP: `aws ec2 describe-instances --region eu-west-3`
-- Open browser: `http://<instance-ip>`
-- View metrics and logs
+After the first apply, terraform outputs `monitoring_public_ip`. Update Cloudflare DNS for `monitoring.exegide.com` to that IP (orange cloud, Flexible SSL).
 
 ---
 
 ## Troubleshooting
 
-### Issue: Terraform Init Fails
+### Terraform init fails on backend
+Confirm bootstrap ran (`aws s3 ls | grep gocyc-dev-automate`) and the bucket name matches `backend.tfbackend`.
 
-**Symptom**: `Error: error reading S3 Bucket in account 123456789012: NotFound`
+### ECS task stuck in "Mise en service" (PROVISIONING)
+Most common cause: port collision because deployment config was missing. Confirm `deployment_minimum_healthy_percent = 0` and `deployment_maximum_percent = 100` on both `aws_ecs_service` resources, and `availability_zone_rebalancing = "DISABLED"`.
 
-**Solution**:
-1. Ensure bootstrap phase completed successfully
-2. Verify S3 bucket exists: `aws s3 ls`
-3. Check bucket name matches in `backend.tfbackend`
-4. Verify IAM permissions for S3
+### ECS task starts but app returns 500 on register/login
+Migrations and seeders run only on the **admin** task (`DB_OWNER=true`, `RUN_SEEDERS=true`). If schema is missing or demo users absent, replace the admin instance to re-run entrypoint or check the admin container's logs.
 
-### Issue: ECS Task Fails to Start
+### Prometheus shows targets DOWN
+api / admin EC2 was replaced → private IP changed → `prometheus.yml` in S3 is stale. Re-run Apply infra; on the monitoring host run `aws s3 sync` + `docker compose restart prometheus`.
 
-**Symptom**: Task status = STOPPED, exit code 128
+### Grafana doesn't show on `monitoring.exegide.com`
+Cloudflare only proxies a fixed port set. The monitoring host serves Grafana on `:80` so it works through the orange-cloud proxy. If using Prometheus UI directly (`:9090`), switch DNS to gray cloud or hit the public IP directly.
 
-**Solution**:
-1. Check CloudWatch Logs:
-   ```bash
-   aws logs tail /ecs/dev-service-api --follow
-   ```
-2. Verify ECR image exists and is accessible:
-   ```bash
-   aws ecr describe-images --repository-name gocyc-ecr-dev-api
-   ```
-3. Check ECS Task Execution Role permissions
-4. Verify database connectivity from task
+### Loki "no data" in Grafana Explore
+Promtail needs to be running on each ECS host. If api / admin EC2s were not replaced after the user_data change that introduced Promtail, they don't have it. Terminate the instance(s) so the ASG launches replacements with the new launch template.
 
-### Issue: RDS Connection Timeout
-
-**Symptom**: `ERROR 2003 (HY000): Can't connect to MySQL server (10060)`
-
-**Solution**:
-1. Verify RDS security group allows inbound from ECS security group
-2. Check RDS is in correct subnet
-3. Verify database credentials in Parameter Store
-4. Test connectivity from ECS task:
-   ```bash
-   # SSH to ECS instance
-   mysql -h <rds-endpoint> -u hq -p
-   ```
-
-### Issue: Monitoring Stack Not Running
-
-**Symptom**: Can't access Grafana on monitoring instance
-
-**Solution**:
-1. SSH to monitoring instance
-2. Check Docker containers: `docker ps`
-3. View monitoring logs: `docker logs <container-id>`
-4. Verify security group allows port 80, 9090
-5. Check instance has internet access for docker-compose pulls
-
-### Issue: Terraform State Lock
-
-**Symptom**: `Error: Error acquiring the lock`
-
-**Solution**:
-1. Check DynamoDB table: `aws dynamodb list-tables`
-2. Remove stale lock:
-   ```bash
-   aws dynamodb delete-item \
-     --table-name terraform-locks \
-     --key '{"LockID": {"S": "<bucket>/<key>"}}' \
-     --region eu-west-3
-   ```
-3. Retry terraform operation
-
-### Issue: Permission Denied on Secrets
-
-**Symptom**: `An error occurred (AccessDenied) when calling the GetParameter operation`
-
-**Solution**:
-1. Verify ECS Task Execution Role has SSM permissions
-2. Check Parameter names match exactly (case-sensitive)
-3. Verify KMS key permissions if using custom key
-4. Test directly:
-   ```bash
-   aws ssm get-parameter --name /dev/rds/db_password --with-decryption
-   ```
+### Permission denied on SSM `GetParameter`
+Confirm the ECS task execution role's inline policy includes the new parameter ARN if you added one. The policy lives in `terraform/modules/IAM/main.tf`.
 
 ---
 
-## Useful Commands
+## Useful commands
 
-### Terraform Commands
+### Terraform
+
 ```bash
-# Format all Terraform files
 terraform fmt -recursive
-
-# Validate configuration
 terraform validate
-
-# Plan changes without applying
-terraform plan -var-file=env/dev/terraform.tfvars
-
-# Apply with approval
+terraform plan  -var-file=env/dev/terraform.tfvars
 terraform apply -var-file=env/dev/terraform.tfvars
-
-# Destroy infrastructure
-terraform destroy -var-file=env/dev/terraform.tfvars
-
-# View state
-terraform state show <resource>
 terraform state list
 ```
 
-### AWS CLI Commands
+### AWS CLI
+
 ```bash
-# List ECR repositories
-aws ecr describe-repositories --region eu-west-3
+# Get ECR image list
+aws ecr describe-images --repository-name gocyc-ecr-dev-api --region eu-west-3
 
-# View ECS cluster details
-aws ecs describe-clusters --clusters gocyc-dev-ecs-cluster --region eu-west-3
+# ECS service status
+aws ecs describe-services --cluster gocyc-dev-ecs-cluster \
+  --services dev-service-api dev-service-admin --region eu-west-3
 
-# List ECS tasks
-aws ecs list-tasks --cluster gocyc-dev-ecs-cluster --region eu-west-3
+# RDS endpoint
+aws rds describe-db-instances --db-instance-identifier gocyc-dev-postgres \
+  --region eu-west-3 --query 'DBInstances[0].Endpoint'
 
-# View task logs
-aws logs tail /ecs/<service-name> --follow --region eu-west-3
-
-# Get RDS endpoint
-aws rds describe-db-instances --query 'DBInstances[0].Endpoint' --region eu-west-3
-
-# Retrieve secrets
+# Fetch a secret
 aws ssm get-parameter --name /dev/rds/db_password --with-decryption --region eu-west-3
+
+# SSM Session Manager (no SSH keys)
+aws ssm start-session --target <instance-id> --region eu-west-3
 ```
 
-### Docker Commands (Monitoring Instance)
+### On the monitoring host (via SSM)
+
 ```bash
-# SSH to monitoring instance
-ssh -i <key.pem> ec2-user@<instance-ip>
-
-# View running containers
-docker ps
-
-# View container logs
-docker logs <container-id> -f
-
-# Access Prometheus
-curl http://localhost:9090
-
-# Access Grafana
-curl http://localhost:3000
-
-# Access Loki
-curl http://localhost:3100/loki/api/v1/status/buildinfo
+sudo docker ps
+sudo docker logs <container-name> -f
+sudo curl -s http://localhost:9090/-/healthy
+sudo curl -s http://localhost:3100/ready
 ```
 
 ---
 
-## TODO Items
+## TODO / Future hardening
 
-- [ ] Add AWS Lambda for initial ECR image pull (replaces manual docker push)
-- [ ] Implement GitHub Actions CI/CD pipeline
-- [ ] Add DynamoDB auto-scaling configuration
-- [ ] Implement Terraform module registry publishing
-- [ ] Add automated backup strategy for RDS
-- [ ] Create Disaster Recovery (DR) plan
-- [ ] Implement cost optimization tags and budgets
-- [ ] Add multi-region deployment support
-- [ ] Create runbooks for operational procedures
-- [ ] Implement automated security scanning (Trivy for images)
-
----
-
-## Additional Resources
-
-### Documentation
-- [Terraform AWS Provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs)
-- [AWS ECS Best Practices](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/)
-- [MariaDB Documentation](https://mariadb.com/docs/)
-- [Prometheus Documentation](https://prometheus.io/docs/)
-- [Grafana Documentation](https://grafana.com/docs/grafana/latest/)
-- [Loki Documentation](https://grafana.com/docs/loki/latest/)
-
-### Architecture References
-- [AWS Well-Architected Framework](https://aws.amazon.com/architecture/well-architected/)
-- [DevSecOps Best Practices](https://owasp.org/www-project-devsecops-guideline/)
-- [Container Security Guidelines](https://cheatsheetseries.owasp.org/cheatsheets/Container_Security_Cheat_Sheet.html)
+- [ ] Switch Cloudflare to Full (strict) with a Cloudflare Origin Certificate on the origin nginx
+- [ ] Move ECS hosts to private subnets behind an ALB
+- [ ] Restrict Prometheus UI ingress to Cloudflare IP ranges (or proxy it through Grafana only)
+- [ ] DynamoDB-backed terraform state locking
+- [ ] Merge the `infra-drift-detection.yml` workflow (currently on a feature branch)
+- [ ] Grafana alerting rules (Prometheus thresholds + Loki error patterns)
+- [ ] RDS multi-AZ + automated backups (dev runs single-AZ today)
+- [ ] CloudTrail for audit logging
+- [ ] MFA enforcement on the deployment IAM user
 
 ---
 
-## Support & Contact
-
-For issues or questions:
-1. Check the Troubleshooting section
-2. Review AWS documentation
-3. Check Terraform registry documentation
-4. Review CloudWatch Logs for detailed error messages
-
----
-
-**Document Version**: 1.0  
-**Last Updated**: May 12, 2026  
-**Project Branch**: ECS-patch
+**Document Version:** 2.0
+**Last Updated:** 2026-05-12
+**Project Branch:** `main`
