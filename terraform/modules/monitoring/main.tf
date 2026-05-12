@@ -93,6 +93,13 @@ resource "aws_s3_object" "grafana_dashboard_cadvisor" {
   etag   = filemd5("${path.module}/files/grafana/dashboards/cadvisor.json")
 }
 
+resource "aws_s3_object" "grafana_dashboard_security" {
+  bucket = var.s3_bucket_name
+  key    = "monitoring/grafana/dashboards/security.json"
+  source = "${path.module}/files/grafana/dashboards/security.json"
+  etag   = filemd5("${path.module}/files/grafana/dashboards/security.json")
+}
+
 resource "aws_s3_object" "prometheus_config" {
   bucket = var.s3_bucket_name
   key    = "monitoring/prometheus/prometheus.yml"
@@ -232,6 +239,7 @@ resource "aws_instance" "monitoring" {
     aws_s3_object.grafana_datasources,
     aws_s3_object.grafana_dashboards_provider,
     aws_s3_object.grafana_dashboard_cadvisor,
+    aws_s3_object.grafana_dashboard_security,
     aws_s3_object.prometheus_config,
     aws_s3_object.loki_config,
     aws_s3_object.compose,
