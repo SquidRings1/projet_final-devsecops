@@ -1,0 +1,47 @@
+name: Infra Provisioning
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - 'dev'
+          - 'prd'
+permissions:
+  contents: read
+jobs:
+  terraform-apply:
+    name: terraform-apply
+    runs-on: ubuntu-latest
+    # Defaults to 'dev' on push to main, uses input on manual trigger
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    env:
+      ENV: ${{ github.event.inputs.environment || 'dev' }}
+    steps:
+      - name: Checkout infra repo
+        uses: actions/checkout@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.5.7
+          terraform_wrapper: false
+      - name: Terraform apply
+        working-directory: terraform
+        run: |
+          terraform init -backend-config=env/${ENV}/backend.tfbackend
+          terraform apply -var-file=env/${ENV}/terraform.tfvars -auto-approve
