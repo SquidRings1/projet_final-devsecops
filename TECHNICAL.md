@@ -17,6 +17,9 @@
 
 ---
 
+<img width="1824" height="656" alt="image" src="https://github.com/user-attachments/assets/253c3d20-3f68-4b6b-92cd-c85c7855abff" />
+
+
 ## Project Overview
 
 **GoCyc DevSecOps** is a comprehensive Infrastructure-as-Code (IaC) project using Terraform to deploy and manage a containerized application infrastructure on AWS. The project follows a DevSecOps approach with emphasis on security, monitoring, and automation.
